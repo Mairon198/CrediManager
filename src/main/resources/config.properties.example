@@ -5,6 +5,7 @@
 db.url=jdbc:sqlserver://avanzadaii.database.windows.net:1433;databaseName=CrediManager;encrypt=true;trustServerCertificate=false;hostNameInCertificate=*.database.windows.net;loginTimeout=30;
 # Si usa SQL Server Express, cambie la lÃ­nea anterior por:
 # db.url=jdbc:sqlserver://localhost\\SQLEXPRESS;databaseName=CrediManager;encrypt=true;trustServerCertificate=true;loginTimeout=30;
-db.user=sa
-db.password=Chris_BD_2P
+db.user=Cristopher
+db.password=Avanzada#2026a
+
 

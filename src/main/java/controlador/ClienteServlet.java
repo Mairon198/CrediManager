@@ -3,6 +3,8 @@ package controlador;
 import dao.ClienteDAO;
 import dao.impl.ClienteDAOImpl;
 import excepciones.PersistenciaException;
+import excepciones.ValidacionException;
+import util.Validador;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.WebServlet;
 import jakarta.servlet.http.HttpServlet;
@@ -130,16 +132,32 @@ public class ClienteServlet extends HttpServlet {
         String id = request.getParameter("cliente_id");
         if (id != null && !id.isBlank()) c.setId(Integer.parseInt(id));
 
-        c.setIdentidad(valor(request.getParameter("identificacion"), "").trim());
+        String identidad = valor(request.getParameter("identificacion"), "").trim();
+        String telefono = request.getParameter("telefono");
+        String correo = request.getParameter("correo");
+        try {
+            // La BD exige identidad 0000-0000-00000, teléfono 9999-9999 y correo válido.
+            Validador.identidad(identidad);
+            Validador.telefono(telefono);
+            Validador.correo(correo);
+        } catch (ValidacionException e) {
+            throw new IllegalArgumentException(e.getMessage());
+        }
+        c.setIdentidad(Validador.normalizarIdentidad(identidad));
         c.setNombre(valor(request.getParameter("nombre"), "").trim());
         c.setApellido(valor(request.getParameter("apellido"), "").trim());
-        c.setTelefono(request.getParameter("telefono"));
-        c.setCorreo(request.getParameter("correo"));
+        c.setTelefono(Validador.normalizarTelefono(telefono));
+        c.setCorreo(correo == null ? null : correo.trim());
         c.setDireccion(request.getParameter("direccion"));
         c.setOcupacion(request.getParameter("ocupacion"));
 
-        String ingreso = valor(request.getParameter("ingreso_mensual"), "0").trim();
-        BigDecimal monto = ingreso.isEmpty() ? BigDecimal.ZERO : new BigDecimal(ingreso);
+        String ingreso = valor(request.getParameter("ingreso_mensual"), "0").trim().replace(",", "");
+        BigDecimal monto;
+        try {
+            monto = ingreso.isEmpty() ? BigDecimal.ZERO : new BigDecimal(ingreso);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("El ingreso mensual debe ser un número (ejemplo: 15000.00).");
+        }
         if (monto.signum() < 0) throw new IllegalArgumentException("El ingreso mensual no puede ser negativo.");
         c.setIngresoMensual(monto);
         c.setActivo(true);

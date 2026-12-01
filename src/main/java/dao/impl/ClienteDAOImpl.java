@@ -3,6 +3,7 @@ package dao.impl;
 import dao.ClienteDAO;
 import excepciones.PersistenciaException;
 import modelo.Cliente;
+import util.Validador;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -35,6 +36,7 @@ public class ClienteDAOImpl extends CrediDAOBase implements ClienteDAO {
 
     @Override
     public Integer insertar(Cliente entidad) throws PersistenciaException {
+        normalizar(entidad);
         String sql = "INSERT INTO dbo.Clientes (identificacion, nombre, apellido, telefono, correo, direccion, ocupacion, "
                    + "ingreso_mensual, activo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
         int id = ejecutarInsertConClave(sql,
@@ -53,6 +55,7 @@ public class ClienteDAOImpl extends CrediDAOBase implements ClienteDAO {
 
     @Override
     public boolean actualizar(Cliente entidad) throws PersistenciaException {
+        normalizar(entidad);
         String sql = "UPDATE dbo.Clientes SET identificacion = ?, nombre = ?, apellido = ?, telefono = ?, correo = ?, "
                    + "direccion = ?, ocupacion = ?, ingreso_mensual = ?, activo = ? WHERE cliente_id = ?";
         return ejecutarUpdate(sql,
@@ -77,7 +80,7 @@ public class ClienteDAOImpl extends CrediDAOBase implements ClienteDAO {
     @Override
     public Optional<Cliente> buscarPorIdentidad(String identidad) throws PersistenciaException {
         String sql = "SELECT " + COLUMNAS + " FROM dbo.Clientes WHERE identificacion = ?";
-        return consultarUno(sql, this::mapear, identidad);
+        return consultarUno(sql, this::mapear, Validador.normalizarIdentidad(identidad));
     }
 
     @Override
@@ -123,6 +126,7 @@ public class ClienteDAOImpl extends CrediDAOBase implements ClienteDAO {
 
     @Override
     public boolean existeIdentidad(String identidad, Integer excluirId) throws PersistenciaException {
+        identidad = Validador.normalizarIdentidad(identidad);
         String sql = (excluirId != null && excluirId > 0)
                 ? "SELECT COUNT(*) FROM dbo.Clientes WHERE identificacion = ? AND cliente_id <> ?"
                 : "SELECT COUNT(*) FROM dbo.Clientes WHERE identificacion = ?";
@@ -130,6 +134,19 @@ public class ClienteDAOImpl extends CrediDAOBase implements ClienteDAO {
                 ? consultarUno(sql, rs -> rs.getInt(1), identidad, excluirId)
                 : consultarUno(sql, rs -> rs.getInt(1), identidad);
         return count.map(c -> c > 0).orElse(false);
+    }
+
+    /**
+     * Deja los datos como los exige SQL Server: identidad 0000-0000-00000 y teléfono 9999-9999.
+     * Si la identidad no tiene 13 dígitos, avisa con un mensaje claro en vez del error del CHECK.
+     */
+    private static void normalizar(Cliente c) {
+        String identidad = Validador.normalizarIdentidad(c.getIdentidad());
+        if (identidad == null || !identidad.matches("\\d{4}-\\d{4}-\\d{5}")) {
+            throw new IllegalArgumentException("La identidad debe tener 13 dígitos (formato 0801-1990-12345).");
+        }
+        c.setIdentidad(identidad);
+        c.setTelefono(Validador.normalizarTelefono(c.getTelefono()));
     }
 
     private static String like(String filtro) {
