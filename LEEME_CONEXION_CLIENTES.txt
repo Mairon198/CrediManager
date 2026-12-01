@@ -1,0 +1,44 @@
+CREDIMANAGER - CONEXIÓN DEL MÓDULO CLIENTES
+
+Este paquete incorpora la conexión real del módulo Clientes mediante el DAO
+existente y SQL Server. No incluye usuario ni contraseña de SQL Server.
+
+PASO 1. Configurar la conexión
+1. En NetBeans abre:
+   Source Packages > (Other Sources) > src/main/resources
+2. Copia config.properties.example y pega una copia en la misma carpeta.
+3. Renombra la copia exactamente a config.properties (sin .example).
+4. Abre config.properties y configura tus datos reales:
+
+   db.url=jdbc:sqlserver://localhost:1433;databaseName=CrediManager;encrypt=true;trustServerCertificate=true;loginTimeout=30;
+   db.user=TU_USUARIO_SQL
+   db.password=TU_CONTRASENA_SQL
+
+Si usas SQL Server Express con instancia SQLEXPRESS, usa la URL de ejemplo
+comentada en config.properties.example y ajusta el nombre de instancia si aplica.
+No compartas el archivo config.properties porque contiene credenciales.
+
+PASO 2. Confirmar SQL Server
+- La base debe llamarse CrediManager, o debes cambiar databaseName en la URL.
+- SQL Server debe aceptar conexiones TCP/IP y escuchar en el puerto indicado.
+- El usuario configurado debe tener permisos de SELECT, INSERT y UPDATE sobre dbo.Clientes.
+
+PASO 3. Ejecutar
+- En NetBeans, clic derecho al proyecto > Clean and Build.
+- Ejecuta el proyecto en Tomcat.
+- Abre /CrediManager/clientes?accion=listar
+- Prueba registrar un cliente con identidad en formato 0000-0000-00000.
+- Comprueba en SSMS: SELECT * FROM dbo.Clientes;
+
+FUNCIONES IMPLEMENTADAS EN CLIENTES
+- Listar registros desde dbo.Clientes.
+- Buscar por nombre, apellido, nombre completo, identificación o teléfono.
+- Registrar y actualizar.
+- Desactivar (borrado lógico: activo = 0).
+- Evitar identificaciones duplicadas.
+
+NOTAS
+- El módulo utiliza ClienteDAOImpl.java y ConexionDB.java que ya existían.
+- No se ejecuta ningún script que borre o recree tablas.
+- Los demás módulos todavía requieren conectar sus Servlets y vistas con sus DAO.
+- Si aparece un error HTTP 500, revisa la causa original en la consola de Tomcat.
