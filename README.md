@@ -55,3 +55,28 @@ src/main/webapp   Vistas JSP, includes y recursos (css, js, img)
 - Una rama por tarea, creada desde `main`: `feature/prestamos-servicio`, `feature/vistas-clientes`...
 - Todo entra a `main` por Pull Request revisado por otro integrante.
 - Antes de empezar a trabajar: `git pull origin main`.
+
+## Actualización del módulo del Integrante 3
+
+Esta versión incorpora y conecta las pantallas y controladores de garantías/fiadores, simulador de préstamos, perfil de usuario y reportes PDF. También agrega login, control de sesión y autorización por rol, páginas de error y paginación en clientes, préstamos y pagos.
+
+### Rutas principales
+
+- `/login`: inicio y cierre de sesión.
+- `/tablero`: panel principal.
+- `/garantias`: seleccionar préstamo y administrar garantías/fiadores.
+- `/simulador`: cuota y tabla de amortización sin guardar una solicitud.
+- `/perfil`: datos de cuenta y cambio de contraseña.
+- `/reportes`: PDF de cartera, mora y recibo por ID de pago.
+
+### Roles
+
+- `ADMIN`: administración general.
+- `ASESOR`: clientes, préstamos, simulador, garantías y fiadores.
+- `CAJERO`: pagos y reportes.
+
+El filtro de sesión protege las rutas de la aplicación y vuelve a comprobar el rol en el servidor. Los enlaces del menú se muestran según el rol autenticado.
+
+### Nota de compilación y pruebas
+
+Los fuentes Java fueron compilados con `javac` usando las dependencias incluidas en el proyecto. Para verificar las páginas JSP y el funcionamiento de extremo a extremo, abre el proyecto Maven en NetBeans, compílalo y ejecútalo en Tomcat 11 con la base de datos CrediManager disponible. No se ejecutaron operaciones contra SQL Server durante esta actualización.

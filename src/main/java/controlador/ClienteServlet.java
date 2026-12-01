@@ -33,11 +33,18 @@ public class ClienteServlet extends HttpServlet {
             switch (accion) {
                 case "listar": {
                     String filtro = valor(request.getParameter("filtro"), "").trim();
-                    List<Cliente> clientes = filtro.isEmpty()
-                            ? clienteDAO.listar()
-                            : clienteDAO.buscarPorCriterio(filtro);
+                    List<Cliente> todos = filtro.isEmpty() ? clienteDAO.listar() : clienteDAO.buscarPorCriterio(filtro);
+                    int tamano = 10;
+                    int totalPaginas = Math.max(1, (int)Math.ceil(todos.size() / (double)tamano));
+                    int pagina = 1;
+                    try { pagina = Math.max(1, Integer.parseInt(valor(request.getParameter("pagina"), "1"))); } catch (NumberFormatException ignored) { pagina = 1; }
+                    pagina = Math.min(pagina, totalPaginas);
+                    int inicio = (pagina - 1) * tamano;
+                    List<Cliente> clientes = todos.subList(inicio, Math.min(inicio + tamano, todos.size()));
                     request.setAttribute("clientes", clientes);
                     request.setAttribute("filtro", filtro);
+                    request.setAttribute("paginaActual", pagina);
+                    request.setAttribute("totalPaginas", totalPaginas);
                     request.getRequestDispatcher("/views/clientes/listar.jsp").forward(request, response);
                     break;
                 }

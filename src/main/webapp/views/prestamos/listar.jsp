@@ -5,6 +5,8 @@
     List<Prestamo> prestamos = (List<Prestamo>) request.getAttribute("prestamos");
     String estadoSel = (String) request.getAttribute("estado");
     String filtro = (String) request.getAttribute("filtro");
+    int paginaActual = request.getAttribute("paginaActual") == null ? 1 : (Integer)request.getAttribute("paginaActual");
+    int totalPaginas = request.getAttribute("totalPaginas") == null ? 1 : (Integer)request.getAttribute("totalPaginas");
     String mensaje = (String) session.getAttribute("mensajePrestamos");
     String error = (String) session.getAttribute("errorPrestamos");
     session.removeAttribute("mensajePrestamos");
@@ -59,5 +61,8 @@
  <% } } %>
  </tbody>
  </table></div>
+ <% if(totalPaginas>1){ %><nav class="d-flex justify-content-between align-items-center p-3"><small class="text-secondary">Página <%=paginaActual%> de <%=totalPaginas%></small><div class="btn-group btn-group-sm">
+ <%if(paginaActual>1){%><a class="btn btn-outline-secondary" href="<%=request.getContextPath()%>/prestamos?accion=listar&pagina=<%=paginaActual-1%>&estado=<%=estadoSel==null?"":estadoSel%>&filtro=<%=java.net.URLEncoder.encode(filtro==null?"":filtro,"UTF-8")%>">Anterior</a><%}%>
+ <%if(paginaActual<totalPaginas){%><a class="btn btn-outline-secondary" href="<%=request.getContextPath()%>/prestamos?accion=listar&pagina=<%=paginaActual+1%>&estado=<%=estadoSel==null?"":estadoSel%>&filtro=<%=java.net.URLEncoder.encode(filtro==null?"":filtro,"UTF-8")%>">Siguiente</a><%}%></div></nav><%}%>
 </div>
 <jsp:include page="/includes/footer.jsp"/>

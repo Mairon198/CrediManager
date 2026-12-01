@@ -8,4 +8,7 @@
             30
         </session-timeout>
     </session-config>
+    <error-page><error-code>403</error-code><location>/views/errores/acceso-denegado.jsp</location></error-page>
+    <error-page><error-code>404</error-code><location>/views/errores/404.jsp</location></error-page>
+    <error-page><error-code>500</error-code><location>/views/errores/500.jsp</location></error-page>
 </web-app>

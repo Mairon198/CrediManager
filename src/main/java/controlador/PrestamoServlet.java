@@ -100,9 +100,18 @@ public class PrestamoServlet extends HttpServlet {
         } else {
             prestamos = prestamoDAO.listar();
         }
-        request.setAttribute("prestamos", prestamos);
+        int tamano = 10;
+        int totalPaginas = Math.max(1, (int)Math.ceil(prestamos.size() / (double)tamano));
+        int pagina = 1;
+        try { pagina = Math.max(1, Integer.parseInt(Web.param(request, "pagina"))); } catch (NumberFormatException ignored) { pagina = 1; }
+        pagina = Math.min(pagina, totalPaginas);
+        int inicio = (pagina - 1) * tamano;
+        List<Prestamo> paginaPrestamos = prestamos.subList(inicio, Math.min(inicio + tamano, prestamos.size()));
+        request.setAttribute("prestamos", paginaPrestamos);
         request.setAttribute("estado", estado);
         request.setAttribute("filtro", filtro);
+        request.setAttribute("paginaActual", pagina);
+        request.setAttribute("totalPaginas", totalPaginas);
         request.getRequestDispatcher("/views/prestamos/listar.jsp").forward(request, response);
     }
 

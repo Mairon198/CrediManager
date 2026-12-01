@@ -1,5 +1,5 @@
 <%@page contentType="text/html" pageEncoding="UTF-8"%>
-<%@page import="java.util.*, java.math.BigDecimal, java.text.NumberFormat, java.util.Locale, modelo.ResumenCartera"%>
+<%@page import="java.util.*, java.math.BigDecimal, java.text.NumberFormat, java.util.Locale, modelo.ResumenCartera, modelo.Usuario, modelo.enums.Rol, util.Sesion"%>
 <%
     NumberFormat moneda = NumberFormat.getCurrencyInstance(new Locale("es", "HN"));
     List<ResumenCartera> cartera = (List<ResumenCartera>) request.getAttribute("cartera");
@@ -35,12 +35,21 @@
         <div class="menu-caption">MENÚ PRINCIPAL</div>
         <nav class="side-nav">
             <a class="nav-link active" href="<%=request.getContextPath()%>/tablero"><i class="bi bi-grid-1x2-fill"></i><span>Dashboard</span></a>
-            <a class="nav-link" href="<%=request.getContextPath()%>/clientes"><i class="bi bi-people"></i><span>Clientes</span></a>
-            <a class="nav-link" href="<%=request.getContextPath()%>/prestamos"><i class="bi bi-cash-stack"></i><span>Préstamos</span></a>
-            <a class="nav-link" href="<%=request.getContextPath()%>/pagos"><i class="bi bi-receipt"></i><span>Pagos</span></a>
-            <a class="nav-link" href="<%=request.getContextPath()%>/tipos-prestamo"><i class="bi bi-tags"></i><span>Tipos de préstamo</span></a>
+            <% Usuario menuUser=Sesion.actual(request); Rol menuRole=menuUser==null?null:menuUser.getRol(); %>
+            <% if(menuRole==Rol.ADMIN || menuRole==Rol.ASESOR){ %>
+            <a class="nav-link" href="<%=request.getContextPath()%>/clientes?accion=listar"><i class="bi bi-people"></i><span>Clientes</span></a>
+            <a class="nav-link" href="<%=request.getContextPath()%>/prestamos?accion=listar"><i class="bi bi-cash-stack"></i><span>Préstamos</span></a>
+            <a class="nav-link" href="<%=request.getContextPath()%>/simulador"><i class="bi bi-calculator"></i><span>Simulador</span></a>
             <a class="nav-link" href="<%=request.getContextPath()%>/garantias"><i class="bi bi-shield-check"></i><span>Garantías y fiadores</span></a>
+            <% } %>
+            <% if(menuRole==Rol.ADMIN || menuRole==Rol.CAJERO){ %>
+            <a class="nav-link" href="<%=request.getContextPath()%>/pagos?accion=listar"><i class="bi bi-receipt"></i><span>Pagos</span></a>
             <a class="nav-link" href="<%=request.getContextPath()%>/reportes"><i class="bi bi-bar-chart"></i><span>Reportes</span></a>
+            <% } %>
+            <% if(menuRole==Rol.ADMIN){ %>
+            <a class="nav-link" href="<%=request.getContextPath()%>/tipos?accion=listar"><i class="bi bi-tags"></i><span>Tipos de préstamo</span></a>
+            <a class="nav-link" href="<%=request.getContextPath()%>/usuarios?accion=listar"><i class="bi bi-person-gear"></i><span>Usuarios</span></a>
+            <% } %>
         </nav>
         <div class="sidebar-bottom">
             <a class="nav-link" href="<%=request.getContextPath()%>/perfil"><i class="bi bi-person-circle"></i><span>Mi perfil</span></a>

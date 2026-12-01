@@ -3,6 +3,8 @@
 <%
     request.setAttribute("tituloPagina", "Pagos");
     List<Pago> pagos = (List<Pago>) request.getAttribute("pagos");
+    int paginaActual = request.getAttribute("paginaActual") == null ? 1 : (Integer)request.getAttribute("paginaActual");
+    int totalPaginas = request.getAttribute("totalPaginas") == null ? 1 : (Integer)request.getAttribute("totalPaginas");
     BigDecimal total = (BigDecimal) request.getAttribute("total");
     LocalDate desde = (LocalDate) request.getAttribute("desde");
     LocalDate hasta = (LocalDate) request.getAttribute("hasta");
@@ -44,10 +46,13 @@
    <td><%=Formato.moneda(g.getMora())%><% if (g.getDiasAtraso() > 0) { %><br><small class="text-danger"><%=g.getDiasAtraso()%> días de atraso</small><% } %></td>
    <td><strong><%=Formato.moneda(g.getTotal())%></strong></td>
    <td><%=g.getMetodo().getDescripcion()%><% if (g.getReferencia() != null) { %><br><small class="text-muted"><%=Web.esc(g.getReferencia())%></small><% } %></td>
-   <td><a class="btn btn-sm btn-outline-primary" title="Ver préstamo" href="<%=request.getContextPath()%>/prestamos?accion=detalle&id=<%=g.getPrestamoId()%>"><i class="bi bi-eye"></i></a></td>
+   <td class="text-nowrap"><a class="btn btn-sm btn-outline-primary" title="Ver préstamo" href="<%=request.getContextPath()%>/prestamos?accion=detalle&id=<%=g.getPrestamoId()%>"><i class="bi bi-eye"></i></a> <a class="btn btn-sm btn-outline-success" title="Descargar recibo PDF" target="_blank" href="<%=request.getContextPath()%>/reportes?accion=recibo&id=<%=g.getId()%>"><i class="bi bi-file-pdf"></i></a></td>
   </tr>
  <% } } %>
  </tbody>
  </table></div>
+ <% if(totalPaginas>1){ %><nav class="d-flex justify-content-between align-items-center p-3"><small class="text-secondary">Página <%=paginaActual%> de <%=totalPaginas%></small><div class="btn-group btn-group-sm">
+ <%if(paginaActual>1){%><a class="btn btn-outline-secondary" href="<%=request.getContextPath()%>/pagos?accion=listar&pagina=<%=paginaActual-1%>&desde=<%=desde%>&hasta=<%=hasta%>">Anterior</a><%}%>
+ <%if(paginaActual<totalPaginas){%><a class="btn btn-outline-secondary" href="<%=request.getContextPath()%>/pagos?accion=listar&pagina=<%=paginaActual+1%>&desde=<%=desde%>&hasta=<%=hasta%>">Siguiente</a><%}%></div></nav><%}%>
 </div>
 <jsp:include page="/includes/footer.jsp"/>

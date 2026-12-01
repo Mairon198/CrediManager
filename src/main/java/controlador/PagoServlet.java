@@ -71,7 +71,15 @@ public class PagoServlet extends HttpServlet {
         if (desde.isAfter(hasta)) {
             LocalDate t = desde; desde = hasta; hasta = t;
         }
-        request.setAttribute("pagos", pagoDAO.listarEntre(desde, hasta));
+        List<Pago> todos = pagoDAO.listarEntre(desde, hasta);
+        int tamano = 10;
+        int totalPaginas = Math.max(1, (int)Math.ceil(todos.size() / (double)tamano));
+        int pagina = Math.max(1, Formato.aEntero(request.getParameter("pagina")));
+        pagina = Math.min(pagina, totalPaginas);
+        int inicio = (pagina - 1) * tamano;
+        request.setAttribute("pagos", todos.subList(inicio, Math.min(inicio + tamano, todos.size())));
+        request.setAttribute("paginaActual", pagina);
+        request.setAttribute("totalPaginas", totalPaginas);
         request.setAttribute("total", pagoDAO.totalCobradoEntre(desde, hasta));
         request.setAttribute("desde", desde);
         request.setAttribute("hasta", hasta);

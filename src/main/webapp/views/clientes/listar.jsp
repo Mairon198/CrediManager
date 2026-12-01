@@ -4,6 +4,8 @@
     request.setAttribute("tituloPagina", "Clientes");
     List<Cliente> clientes = (List<Cliente>) request.getAttribute("clientes");
     String filtro = (String) request.getAttribute("filtro");
+    int paginaActual = request.getAttribute("paginaActual") == null ? 1 : (Integer)request.getAttribute("paginaActual");
+    int totalPaginas = request.getAttribute("totalPaginas") == null ? 1 : (Integer)request.getAttribute("totalPaginas");
     String mensaje = (String) session.getAttribute("mensajeClientes");
     if (mensaje != null) session.removeAttribute("mensajeClientes");
 %>
@@ -69,5 +71,13 @@
             </tbody>
         </table>
     </div>
+    <% if (totalPaginas > 1) { %>
+    <nav class="d-flex justify-content-between align-items-center p-3" aria-label="Paginación de clientes">
+      <small class="text-secondary">Página <%=paginaActual%> de <%=totalPaginas%></small>
+      <div class="btn-group btn-group-sm">
+        <% if (paginaActual > 1) { %><a class="btn btn-outline-secondary" href="<%=request.getContextPath()%>/clientes?accion=listar&pagina=<%=paginaActual-1%>&filtro=<%=java.net.URLEncoder.encode(filtro==null?"":""+filtro, "UTF-8")%>">Anterior</a><% } %>
+        <% if (paginaActual < totalPaginas) { %><a class="btn btn-outline-secondary" href="<%=request.getContextPath()%>/clientes?accion=listar&pagina=<%=paginaActual+1%>&filtro=<%=java.net.URLEncoder.encode(filtro==null?"":""+filtro, "UTF-8")%>">Siguiente</a><% } %>
+      </div>
+    </nav><% } %>
 </div>
 <jsp:include page="/includes/footer.jsp"/>
