@@ -8,6 +8,8 @@
     int totalPaginas = request.getAttribute("totalPaginas") == null ? 1 : (Integer)request.getAttribute("totalPaginas");
     String mensaje = (String) session.getAttribute("mensajeClientes");
     if (mensaje != null) session.removeAttribute("mensajeClientes");
+    String errorClientes = (String) session.getAttribute("errorClientes");
+    if (errorClientes != null) session.removeAttribute("errorClientes");
 %>
 <jsp:include page="/includes/header.jsp"/>
 <jsp:include page="/includes/menu.jsp"/>
@@ -19,6 +21,9 @@
 
 <% if (mensaje != null) { %>
 <div class="alert alert-success"><%=mensaje%></div>
+<% } %>
+<% if (errorClientes != null) { %>
+<div class="alert alert-danger"><%=util.Web.esc(errorClientes)%></div>
 <% } %>
 
 <div class="view-toolbar">

@@ -13,8 +13,7 @@ import modelo.Prestamo;
 import modelo.enums.TipoGarantia;
 import servicio.GarantiaService;
 import servicio.FiadorService;
-import dao.PrestamoDAO;
-import dao.impl.PrestamoDAOImpl;
+import servicio.PrestamoService;
 import util.Formato;
 import util.Web;
 
@@ -23,7 +22,7 @@ public class GarantiaServlet extends HttpServlet {
     private static final long serialVersionUID=1L;
     private final GarantiaService garantiaService=new GarantiaService();
     private final FiadorService fiadorService=new FiadorService();
-    private final PrestamoDAO prestamoDAO=new PrestamoDAOImpl();
+    private final PrestamoService prestamoService=new PrestamoService();
 
     @Override protected void doGet(HttpServletRequest req,HttpServletResponse resp)throws ServletException,IOException{
         req.setCharacterEncoding("UTF-8"); String accion=Web.param(req,"accion"); if(accion.isEmpty())accion="listar";
@@ -34,9 +33,9 @@ public class GarantiaServlet extends HttpServlet {
             } else if("editarFiador".equals(accion)){
                 Fiador f=fiadorService.buscar(Formato.aEntero(req.getParameter("id"))); prestamoId=f.getPrestamoId(); req.setAttribute("fiador",f);
             }
-            req.setAttribute("prestamos",prestamoDAO.listar());
+            req.setAttribute("prestamos",prestamoService.listar());
             if(prestamoId>0){
-                Optional<Prestamo> p=prestamoDAO.buscarPorId(prestamoId);
+                Optional<Prestamo> p=prestamoService.buscarPorId(prestamoId);
                 if(p.isEmpty()){resp.sendError(404,"No se encontró el préstamo.");return;}
                 req.setAttribute("prestamo",p.get());
                 req.setAttribute("garantias",garantiaService.listarPorPrestamo(prestamoId));

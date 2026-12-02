@@ -1,181 +1,163 @@
 package controlador;
 
-import dao.ClienteDAO;
-import dao.impl.ClienteDAOImpl;
+import excepciones.CrediManagerException;
 import excepciones.PersistenciaException;
-import excepciones.ValidacionException;
-import util.Validador;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.WebServlet;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import modelo.Cliente;
-
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.util.List;
-import java.util.Optional;
+import modelo.Cliente;
+import servicio.ClienteService;
+import util.Formato;
+import util.Web;
 
+/**
+ * Clientes: listar con búsqueda y paginación, registrar, editar y desactivar.
+ * Las validaciones (identidad, teléfono, correo, duplicados, préstamos vigentes)
+ * las hace ClienteService.
+ */
 @WebServlet(name = "ClienteServlet", urlPatterns = {"/clientes"})
 public class ClienteServlet extends HttpServlet {
 
     private static final long serialVersionUID = 1L;
-    private final ClienteDAO clienteDAO = new ClienteDAOImpl();
+    private static final String LISTA = "/views/clientes/listar.jsp";
+    private static final String FORM = "/views/clientes/formulario.jsp";
+    private static final int TAMANO_PAGINA = 10;
+
+    private final ClienteService clienteService = new ClienteService();
 
     @Override
     protected void doGet(HttpServletRequest request, HttpServletResponse response)
             throws ServletException, IOException {
         request.setCharacterEncoding("UTF-8");
-        String accion = valor(request.getParameter("accion"), "listar");
+        String accion = Web.param(request, "accion");
+        if (accion.isEmpty()) accion = "listar";
 
         try {
             switch (accion) {
-                case "listar": {
-                    String filtro = valor(request.getParameter("filtro"), "").trim();
-                    List<Cliente> todos = filtro.isEmpty() ? clienteDAO.listar() : clienteDAO.buscarPorCriterio(filtro);
-                    int tamano = 10;
-                    int totalPaginas = Math.max(1, (int)Math.ceil(todos.size() / (double)tamano));
-                    int pagina = 1;
-                    try { pagina = Math.max(1, Integer.parseInt(valor(request.getParameter("pagina"), "1"))); } catch (NumberFormatException ignored) { pagina = 1; }
-                    pagina = Math.min(pagina, totalPaginas);
-                    int inicio = (pagina - 1) * tamano;
-                    List<Cliente> clientes = todos.subList(inicio, Math.min(inicio + tamano, todos.size()));
-                    request.setAttribute("clientes", clientes);
-                    request.setAttribute("filtro", filtro);
-                    request.setAttribute("paginaActual", pagina);
-                    request.setAttribute("totalPaginas", totalPaginas);
-                    request.getRequestDispatcher("/views/clientes/listar.jsp").forward(request, response);
+                case "listar":
+                    listar(request, response);
                     break;
-                }
                 case "nuevo":
-                    request.setAttribute("tituloPagina", "Registrar cliente");
-                    request.setAttribute("modoEdicion", false);
-                    request.getRequestDispatcher("/views/clientes/formulario.jsp").forward(request, response);
+                    mostrarFormulario(request, response, null, false, null);
                     break;
                 case "editar": {
-                    int id = Integer.parseInt(request.getParameter("id"));
-                    Optional<Cliente> encontrado = clienteDAO.buscarPorId(id);
-                    if (encontrado.isEmpty()) {
-                        response.sendError(HttpServletResponse.SC_NOT_FOUND, "No se encontró el cliente.");
-                        return;
-                    }
-                    request.setAttribute("cliente", encontrado.get());
-                    request.setAttribute("modoEdicion", true);
-                    request.setAttribute("tituloPagina", "Editar cliente");
-                    request.getRequestDispatcher("/views/clientes/formulario.jsp").forward(request, response);
+                    Cliente cliente = clienteService.obtenerPorId(Formato.aEntero(request.getParameter("id")));
+                    mostrarFormulario(request, response, cliente, true, null);
                     break;
                 }
                 case "desactivar":
-                    int id = Integer.parseInt(request.getParameter("id"));
-                    clienteDAO.desactivar(id);
-                    request.getSession().setAttribute("mensajeClientes", "Cliente desactivado correctamente.");
-                    response.sendRedirect(request.getContextPath() + "/clientes?accion=listar");
+                    desactivar(request, response);
                     break;
                 default:
                     response.sendError(HttpServletResponse.SC_NOT_FOUND, "Acción no válida: " + accion);
             }
-        } catch (NumberFormatException e) {
-            response.sendError(HttpServletResponse.SC_BAD_REQUEST, "El identificador del cliente no es válido.");
         } catch (PersistenciaException e) {
             throw new ServletException("No se pudo consultar la información de clientes.", e);
+        } catch (CrediManagerException e) {
+            response.sendError(HttpServletResponse.SC_NOT_FOUND, e.getMessage());
         }
+    }
+
+    private void listar(HttpServletRequest request, HttpServletResponse response)
+            throws PersistenciaException, ServletException, IOException {
+        String filtro = Web.param(request, "filtro");
+        int total = clienteService.contar(filtro);
+        int totalPaginas = Math.max(1, clienteService.calcularTotalPaginas(total, TAMANO_PAGINA));
+        int pagina = Math.min(Math.max(1, Formato.aEntero(request.getParameter("pagina"))), totalPaginas);
+
+        List<Cliente> clientes = clienteService.buscarPaginado(filtro, pagina, TAMANO_PAGINA);
+        request.setAttribute("clientes", clientes);
+        request.setAttribute("filtro", filtro);
+        request.setAttribute("paginaActual", pagina);
+        request.setAttribute("totalPaginas", totalPaginas);
+        request.getRequestDispatcher(LISTA).forward(request, response);
+    }
+
+    private void mostrarFormulario(HttpServletRequest request, HttpServletResponse response, Cliente cliente,
+                                   boolean edicion, String error) throws ServletException, IOException {
+        request.setAttribute("cliente", cliente);
+        request.setAttribute("modoEdicion", edicion);
+        request.setAttribute("tituloPagina", edicion ? "Editar cliente" : "Registrar cliente");
+        request.setAttribute("error", error);
+        request.getRequestDispatcher(FORM).forward(request, response);
+    }
+
+    private void desactivar(HttpServletRequest request, HttpServletResponse response)
+            throws IOException, PersistenciaException {
+        try {
+            clienteService.desactivar(Formato.aEntero(request.getParameter("id")));
+            request.getSession().setAttribute("mensajeClientes", "Cliente desactivado correctamente.");
+        } catch (PersistenciaException e) {
+            throw e;
+        } catch (CrediManagerException e) {
+            // Por ejemplo: tiene préstamos vigentes
+            request.getSession().setAttribute("errorClientes", e.getMessage());
+        }
+        response.sendRedirect(request.getContextPath() + "/clientes?accion=listar");
     }
 
     @Override
     protected void doPost(HttpServletRequest request, HttpServletResponse response)
             throws ServletException, IOException {
         request.setCharacterEncoding("UTF-8");
-        String accion = valor(request.getParameter("accion"), "");
+        String accion = Web.param(request, "accion");
 
         try {
             if ("desactivar".equals(accion)) {
-                int id = Integer.parseInt(request.getParameter("id"));
-                if (!clienteDAO.desactivar(id)) {
-                    response.sendError(HttpServletResponse.SC_NOT_FOUND, "No se encontró el cliente.");
-                    return;
-                }
-                request.getSession().setAttribute("mensajeClientes", "Cliente desactivado correctamente.");
-                response.sendRedirect(request.getContextPath() + "/clientes?accion=listar");
+                desactivar(request, response);
                 return;
             }
 
             Cliente cliente = leerFormulario(request);
-            if (clienteDAO.existeIdentidad(cliente.getIdentidad(), cliente.getId() > 0 ? cliente.getId() : null)) {
-                request.setAttribute("error", "Ya existe un cliente registrado con esa identidad.");
-                request.setAttribute("cliente", cliente);
-                request.setAttribute("modoEdicion", cliente.getId() > 0);
-                request.setAttribute("tituloPagina", cliente.getId() > 0 ? "Editar cliente" : "Registrar cliente");
-                request.getRequestDispatcher("/views/clientes/formulario.jsp").forward(request, response);
-                return;
-            }
-
-            if ("guardar".equals(accion)) {
-                clienteDAO.insertar(cliente);
-                request.getSession().setAttribute("mensajeClientes", "Cliente registrado correctamente.");
-            } else if ("actualizar".equals(accion)) {
-                if (cliente.getId() <= 0 || !clienteDAO.actualizar(cliente)) {
-                    response.sendError(HttpServletResponse.SC_NOT_FOUND, "No se encontró el cliente para actualizar.");
+            try {
+                if ("guardar".equals(accion) && cliente.getId() <= 0) {
+                    clienteService.registrar(cliente);
+                    request.getSession().setAttribute("mensajeClientes", "Cliente registrado correctamente.");
+                } else if ("actualizar".equals(accion) || cliente.getId() > 0) {
+                    clienteService.actualizar(cliente);
+                    request.getSession().setAttribute("mensajeClientes", "Cliente actualizado correctamente.");
+                } else {
+                    response.sendError(HttpServletResponse.SC_BAD_REQUEST, "Acción POST no válida.");
                     return;
                 }
-                request.getSession().setAttribute("mensajeClientes", "Cliente actualizado correctamente.");
-            } else {
-                response.sendError(HttpServletResponse.SC_BAD_REQUEST, "Acción POST no válida.");
-                return;
+                response.sendRedirect(request.getContextPath() + "/clientes?accion=listar");
+            } catch (PersistenciaException e) {
+                throw e;
+            } catch (CrediManagerException e) {
+                // Validación, identidad duplicada u otra regla del negocio
+                mostrarFormulario(request, response, cliente, cliente.getId() > 0, e.getMessage());
             }
-            response.sendRedirect(request.getContextPath() + "/clientes?accion=listar");
         } catch (IllegalArgumentException e) {
-            request.setAttribute("error", e.getMessage() == null ? "Revisa los datos ingresados." : e.getMessage());
-            request.setAttribute("modoEdicion", "actualizar".equals(accion));
-            request.setAttribute("tituloPagina", "Revisar datos del cliente");
-            request.getRequestDispatcher("/views/clientes/formulario.jsp").forward(request, response);
+            mostrarFormulario(request, response, null, "actualizar".equals(accion), e.getMessage());
         } catch (PersistenciaException e) {
             throw new ServletException("No se pudo guardar el cliente en SQL Server.", e);
         }
     }
 
+    /** Lee el formulario. Solo convierte tipos; las reglas las valida ClienteService. */
     private Cliente leerFormulario(HttpServletRequest request) {
         Cliente c = new Cliente();
-        String id = request.getParameter("cliente_id");
-        if (id != null && !id.isBlank()) c.setId(Integer.parseInt(id));
-
-        String identidad = valor(request.getParameter("identificacion"), "").trim();
-        String telefono = request.getParameter("telefono");
-        String correo = request.getParameter("correo");
-        try {
-            // La BD exige identidad 0000-0000-00000, teléfono 9999-9999 y correo válido.
-            Validador.identidad(identidad);
-            Validador.telefono(telefono);
-            Validador.correo(correo);
-        } catch (ValidacionException e) {
-            throw new IllegalArgumentException(e.getMessage());
-        }
-        c.setIdentidad(Validador.normalizarIdentidad(identidad));
-        c.setNombre(valor(request.getParameter("nombre"), "").trim());
-        c.setApellido(valor(request.getParameter("apellido"), "").trim());
-        c.setTelefono(Validador.normalizarTelefono(telefono));
-        c.setCorreo(correo == null ? null : correo.trim());
-        c.setDireccion(request.getParameter("direccion"));
-        c.setOcupacion(request.getParameter("ocupacion"));
-
-        String ingreso = valor(request.getParameter("ingreso_mensual"), "0").trim().replace(",", "");
-        BigDecimal monto;
-        try {
-            monto = ingreso.isEmpty() ? BigDecimal.ZERO : new BigDecimal(ingreso);
-        } catch (NumberFormatException e) {
-            throw new IllegalArgumentException("El ingreso mensual debe ser un número (ejemplo: 15000.00).");
-        }
-        if (monto.signum() < 0) throw new IllegalArgumentException("El ingreso mensual no puede ser negativo.");
-        c.setIngresoMensual(monto);
+        c.setId(Formato.aEntero(request.getParameter("cliente_id")));
+        c.setIdentidad(Web.param(request, "identificacion"));
+        c.setNombre(Web.param(request, "nombre"));
+        c.setApellido(Web.param(request, "apellido"));
+        c.setTelefono(Web.param(request, "telefono"));
+        c.setCorreo(Web.param(request, "correo"));
+        c.setDireccion(Web.param(request, "direccion"));
+        c.setOcupacion(Web.param(request, "ocupacion"));
         c.setActivo(true);
 
-        if (c.getIdentidad().isBlank() || c.getNombre().isBlank() || c.getApellido().isBlank()) {
-            throw new IllegalArgumentException("Identidad, nombre y apellido son obligatorios.");
+        String ingreso = Web.param(request, "ingreso_mensual");
+        BigDecimal monto = ingreso.isEmpty() ? BigDecimal.ZERO : Formato.aDecimal(ingreso);
+        if (monto == null) {
+            throw new IllegalArgumentException("El ingreso mensual debe ser un número (ejemplo: 15000.00).");
         }
+        c.setIngresoMensual(monto);
         return c;
-    }
-
-    private static String valor(String texto, String defecto) {
-        return texto == null ? defecto : texto;
     }
 }

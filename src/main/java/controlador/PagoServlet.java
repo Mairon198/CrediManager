@@ -1,11 +1,6 @@
 package controlador;
 
-import dao.CuotaDAO;
-import dao.PagoDAO;
-import dao.PrestamoDAO;
-import dao.impl.CuotaDAOImpl;
-import dao.impl.PagoDAOImpl;
-import dao.impl.PrestamoDAOImpl;
+import excepciones.CrediManagerException;
 import excepciones.PersistenciaException;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.WebServlet;
@@ -14,29 +9,26 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
-import modelo.Cuota;
 import modelo.Pago;
-import modelo.Prestamo;
-import modelo.enums.EstadoPrestamo;
 import modelo.enums.MetodoPago;
+import servicio.PagoService;
+import servicio.PagoService.LiquidacionCuota;
 import util.Formato;
 import util.Web;
 
 /**
  * Pagos: historial por fechas y cobro de la siguiente cuota de un préstamo.
- * sp_RegistrarPago calcula la mora, marca la cuota y actualiza el préstamo.
+ * PagoService prepara el cobro (cuota, días de atraso y mora) y lo registra
+ * con sp_RegistrarPago.
  */
 @WebServlet(name = "PagoServlet", urlPatterns = {"/pagos"})
 public class PagoServlet extends HttpServlet {
 
     private static final long serialVersionUID = 1L;
+    private static final int TAMANO_PAGINA = 10;
 
-    private final PagoDAO pagoDAO = new PagoDAOImpl();
-    private final PrestamoDAO prestamoDAO = new PrestamoDAOImpl();
-    private final CuotaDAO cuotaDAO = new CuotaDAOImpl();
+    private final PagoService pagoService = new PagoService();
 
     @Override
     protected void doGet(HttpServletRequest request, HttpServletResponse response)
@@ -57,30 +49,30 @@ public class PagoServlet extends HttpServlet {
                 default:
                     response.sendError(HttpServletResponse.SC_NOT_FOUND, "La acción solicitada no existe: " + accion);
             }
-        } catch (PersistenciaException e) {
+        } catch (CrediManagerException e) {
             throw new ServletException("No se pudo consultar la información de pagos: " + e.getMessage(), e);
         }
     }
 
     private void listar(HttpServletRequest request, HttpServletResponse response)
-            throws PersistenciaException, ServletException, IOException {
+            throws CrediManagerException, ServletException, IOException {
         LocalDate hasta = Formato.aFecha(request.getParameter("hasta"));
         LocalDate desde = Formato.aFecha(request.getParameter("desde"));
         if (hasta == null) hasta = LocalDate.now();
         if (desde == null) desde = hasta.minusDays(30);
         if (desde.isAfter(hasta)) {
-            LocalDate t = desde; desde = hasta; hasta = t;
+            LocalDate t = desde;
+            desde = hasta;
+            hasta = t;
         }
-        List<Pago> todos = pagoDAO.listarEntre(desde, hasta);
-        int tamano = 10;
-        int totalPaginas = Math.max(1, (int)Math.ceil(todos.size() / (double)tamano));
-        int pagina = Math.max(1, Formato.aEntero(request.getParameter("pagina")));
-        pagina = Math.min(pagina, totalPaginas);
-        int inicio = (pagina - 1) * tamano;
-        request.setAttribute("pagos", todos.subList(inicio, Math.min(inicio + tamano, todos.size())));
+        List<Pago> todos = pagoService.listarEntre(desde, hasta);
+        int totalPaginas = Math.max(1, (int) Math.ceil(todos.size() / (double) TAMANO_PAGINA));
+        int pagina = Math.min(Math.max(1, Formato.aEntero(request.getParameter("pagina"))), totalPaginas);
+        int inicio = (pagina - 1) * TAMANO_PAGINA;
+        request.setAttribute("pagos", todos.subList(inicio, Math.min(inicio + TAMANO_PAGINA, todos.size())));
         request.setAttribute("paginaActual", pagina);
         request.setAttribute("totalPaginas", totalPaginas);
-        request.setAttribute("total", pagoDAO.totalCobradoEntre(desde, hasta));
+        request.setAttribute("total", pagoService.totalCobradoEntre(desde, hasta));
         request.setAttribute("desde", desde);
         request.setAttribute("hasta", hasta);
         request.getRequestDispatcher("/views/pagos/listar.jsp").forward(request, response);
@@ -89,19 +81,19 @@ public class PagoServlet extends HttpServlet {
     /** Muestra los préstamos con cuotas por cobrar y, si se eligió uno, la cuota que toca pagar. */
     private void mostrarRegistro(HttpServletRequest request, HttpServletResponse response, int prestamoId, String error)
             throws PersistenciaException, ServletException, IOException {
-        List<Prestamo> vigentes = new ArrayList<>(prestamoDAO.listarPorEstado(EstadoPrestamo.ACTIVO));
-        vigentes.addAll(prestamoDAO.listarPorEstado(EstadoPrestamo.EN_MORA));
-        request.setAttribute("prestamos", vigentes);
+        request.setAttribute("prestamos", pagoService.listarPrestamosVigentes());
 
         if (prestamoId > 0) {
-            Optional<Prestamo> p = prestamoDAO.buscarPorId(prestamoId);
-            if (p.isPresent()) {
-                request.setAttribute("prestamo", p.get());
-                Optional<Cuota> cuota = cuotaDAO.siguientePendiente(prestamoId);
-                if (cuota.isPresent()) {
-                    request.setAttribute("cuota", cuota.get());
-                    request.setAttribute("mora", pagoDAO.calcularMora(prestamoId, null));
-                }
+            try {
+                LiquidacionCuota liq = pagoService.prepararCobro(prestamoId);
+                request.setAttribute("prestamo", liq.getPrestamo());
+                request.setAttribute("cuota", liq.getCuota());
+                request.setAttribute("mora", liq.getMora());
+            } catch (PersistenciaException e) {
+                throw e;
+            } catch (CrediManagerException e) {
+                // Préstamo inexistente, no vigente o sin cuotas pendientes
+                if (error == null) error = e.getMessage();
             }
         }
         request.setAttribute("error", error);
@@ -125,11 +117,11 @@ public class PagoServlet extends HttpServlet {
             if (metodo != MetodoPago.EFECTIVO && referencia.isEmpty()) {
                 throw new IllegalArgumentException("Para tarjeta o transferencia escriba el número de referencia.");
             }
-            Pago pago = pagoDAO.registrarPago(prestamoId, Web.usuarioOperador(request), metodo, referencia);
+            Pago pago = pagoService.registrarPago(prestamoId, Web.usuarioOperador(request), metodo, referencia);
             request.getSession().setAttribute("mensajePagos", "Pago registrado. Recibo " + pago.getNumeroRecibo()
                     + " por " + Formato.moneda(pago.getTotal()) + " (cuota #" + pago.getNumeroCuota() + ").");
             response.sendRedirect(request.getContextPath() + "/pagos?accion=listar");
-        } catch (IllegalArgumentException | PersistenciaException e) {
+        } catch (IllegalArgumentException | CrediManagerException e) {
             try {
                 mostrarRegistro(request, response, prestamoId, e.getMessage());
             } catch (PersistenciaException ex) {

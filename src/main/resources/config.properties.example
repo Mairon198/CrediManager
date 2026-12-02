@@ -1,11 +1,10 @@
 # Copie este archivo con el nombre config.properties (en esta misma carpeta, src/main/resources)
-# y escriba los datos reales de conexión. config.properties NO se sube a GitHub.
+# y escriba sus datos de conexión. config.properties NO se sube a GitHub.
+# NUNCA escriba un usuario o contraseña reales en este archivo de ejemplo.
 #
-# SQL Server instalado en su computadora (instancia por defecto, puerto 1433):
+# Azure SQL (servidor del equipo):
 db.url=jdbc:sqlserver://avanzadaii.database.windows.net:1433;databaseName=CrediManager;encrypt=true;trustServerCertificate=false;hostNameInCertificate=*.database.windows.net;loginTimeout=30;
-# Si usa SQL Server Express, cambie la lÃ­nea anterior por:
-# db.url=jdbc:sqlserver://localhost\\SQLEXPRESS;databaseName=CrediManager;encrypt=true;trustServerCertificate=true;loginTimeout=30;
-db.user=Cristopher
-db.password=Avanzada#2026a
-
-
+# SQL Server instalado en su computadora:
+# db.url=jdbc:sqlserver://localhost:1433;databaseName=CrediManager;encrypt=true;trustServerCertificate=true;loginTimeout=30;
+db.user=SU_USUARIO
+db.password=SU_CONTRASEÑA
