@@ -1,2 +1,395 @@
-.page-heading{margin-bottom:22px}.page-heading h1{font-size:25px;font-weight:800;letter-spacing:-.7px;color:#1c2940;margin:0}.view-toolbar{display:flex;align-items:center;justify-content:space-between;gap:15px;margin:0 0 15px}.view-description{font-size:11px;color:#8993a4}.view-panel,.form-panel{padding:20px 22px}.filter-bar{max-width:520px;margin-bottom:18px}.filter-bar .input-group-text{background:#fff;color:#8a96a8;border-color:#e5eaf1}.filter-bar .form-control,.filter-bar .form-select{font-size:12px;border-color:#e5eaf1}.view-panel .table{font-size:11px}.view-panel thead th{background:#f8f9fc;color:#8591a3;font-size:9px;text-transform:uppercase;letter-spacing:.6px;padding:13px 12px;border-bottom:1px solid #e9edf4;white-space:nowrap}.view-panel tbody td{padding:13px 12px;color:#5e6a7d;border-color:#f0f2f6}.empty-state{height:190px;text-align:center!important;color:#9aa4b3!important}.empty-state i{display:block;font-size:30px;color:#c2cad6;margin-bottom:10px}.empty-state strong,.empty-state span{display:block}.empty-state strong{font-size:12px;color:#667085;margin-bottom:5px}.empty-state span{font-size:10px}.form-panel{max-width:950px}.form-label{font-size:11px;font-weight:700;color:#536176}.form-control,.form-select{font-size:12px;border-color:#e2e8f0;padding:10px 12px}.form-control:focus,.form-select:focus{border-color:#8da4ff;box-shadow:0 0 0 .2rem #4263eb18}.form-text{font-size:10px;color:#98a2b3}.form-actions{display:flex;justify-content:flex-end;gap:9px;padding-top:14px;margin-top:7px;border-top:1px solid #edf0f5}.form-actions .btn,.view-toolbar .btn{font-size:11px;font-weight:600;padding:9px 14px}.page-heading .eyebrow{margin-bottom:7px}
-@media(max-width:760px){.view-toolbar{align-items:flex-start;flex-direction:column}.view-panel,.form-panel{padding:15px}.filter-bar{max-width:100%;width:100%}.page-heading h1{font-size:22px}.form-actions{flex-wrap:wrap}.form-actions .btn{flex:1}}
+/* ==========================================================================
+   CrediManager — Internal Views, Tables, Forms, Cards & Detail Strips
+   ========================================================================== */
+.page-heading {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 22px;
+    flex-wrap: wrap;
+}
+
+.page-heading h1 {
+    font-size: 25px;
+    font-weight: 800;
+    letter-spacing: -0.6px;
+    color: var(--cm-text);
+    margin: 0;
+}
+
+.page-heading .eyebrow {
+    margin-bottom: 5px;
+}
+
+.view-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    margin: 0 0 16px;
+    flex-wrap: wrap;
+}
+
+.view-description {
+    font-size: 13px;
+    color: var(--cm-text-muted);
+}
+
+.view-panel {
+    padding: 0;
+    overflow: hidden;
+}
+
+.view-panel-header {
+    padding: 18px 22px;
+    border-bottom: 1px solid var(--cm-border);
+    background: var(--cm-surface);
+}
+
+.form-panel {
+    padding: 26px 28px;
+    max-width: 980px;
+}
+
+.filter-bar {
+    padding: 16px 20px;
+    margin: 0;
+    border-bottom: 1px solid var(--cm-border);
+    background: var(--cm-surface-alt);
+}
+
+.filter-bar .input-group-text {
+    background: #ffffff;
+    color: var(--cm-text-muted);
+    border-color: var(--cm-border);
+    border-top-left-radius: 10px;
+    border-bottom-left-radius: 10px;
+}
+
+.filter-bar .form-control,
+.filter-bar .form-select {
+    font-size: 13px;
+    border-color: var(--cm-border);
+    min-height: 40px;
+}
+
+/* ==================== MODERN TABLES ==================== */
+.table-panel .table,
+.view-panel .table {
+    font-size: 13px;
+    margin-bottom: 0;
+}
+
+.table-panel thead th,
+.view-panel thead th,
+.panel .table thead th {
+    background: #f8fafd;
+    color: #64748b;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.65px;
+    padding: 13px 16px;
+    border-bottom: 1px solid var(--cm-border);
+    white-space: nowrap;
+}
+
+.table-panel tbody td,
+.view-panel tbody td,
+.panel .table tbody td {
+    padding: 14px 16px;
+    color: var(--cm-text-secondary);
+    border-color: #eef2f7;
+    vertical-align: middle;
+}
+
+.view-panel .table-hover tbody tr:hover td {
+    background-color: #f8fbff;
+}
+
+.entity-cell {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+}
+
+.entity-avatar {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: var(--cm-primary-soft);
+    color: var(--cm-primary);
+    font-weight: 800;
+    font-size: 12.5px;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+}
+
+.entity-meta strong {
+    display: block;
+    color: var(--cm-text);
+    font-weight: 700;
+    font-size: 13.5px;
+}
+
+.entity-meta small {
+    color: var(--cm-text-muted);
+    font-size: 11.5px;
+}
+
+.code-chip {
+    display: inline-block;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 12px;
+    font-weight: 700;
+    color: #1e40af;
+    background: #eff6ff;
+    border: 1px solid #dbeafe;
+    padding: 3px 9px;
+    border-radius: 7px;
+}
+
+.action-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.btn-icon {
+    width: 33px;
+    height: 33px;
+    padding: 0;
+    display: inline-grid;
+    place-items: center;
+    border-radius: 9px;
+    font-size: 14px;
+}
+
+.empty-state {
+    height: 210px;
+    text-align: center !important;
+    color: var(--cm-text-muted) !important;
+    padding: 36px 20px !important;
+}
+
+.empty-state i {
+    display: inline-grid;
+    place-items: center;
+    width: 54px;
+    height: 54px;
+    border-radius: 14px;
+    background: var(--cm-surface-alt);
+    border: 1px solid var(--cm-border);
+    font-size: 24px;
+    color: #94a3b8;
+    margin: 0 auto 12px;
+}
+
+.empty-state strong,
+.empty-state span {
+    display: block;
+}
+
+.empty-state strong {
+    font-size: 14px;
+    color: var(--cm-text);
+    margin-bottom: 4px;
+}
+
+.empty-state span {
+    font-size: 12.5px;
+    color: var(--cm-text-muted);
+}
+
+/* ==================== FORMS & SECTIONS ==================== */
+.form-section-title {
+    font-size: 12px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.9px;
+    color: var(--cm-text-muted);
+    padding-bottom: 8px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid var(--cm-border);
+}
+
+.form-label {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #334155;
+    margin-bottom: 6px;
+}
+
+.form-control,
+.form-select {
+    font-size: 13.5px;
+    border-color: var(--cm-border-strong);
+    border-radius: 10px;
+    padding: 10px 13px;
+    color: var(--cm-text);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.form-control:focus,
+.form-select:focus {
+    border-color: #60a5fa;
+    box-shadow: 0 0 0 3.5px rgba(37, 99, 235, 0.12);
+}
+
+.form-text {
+    font-size: 11.5px;
+    color: var(--cm-text-muted);
+    margin-top: 5px;
+}
+
+.info-callout {
+    background: linear-gradient(90deg, #eff6ff 0%, #f8fafc 100%);
+    border: 1px solid #bfdbfe;
+    border-left: 4px solid var(--cm-primary);
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-size: 12.5px;
+    color: #1e3a8a;
+    font-weight: 600;
+}
+
+.form-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    padding-top: 18px;
+    margin-top: 12px;
+    border-top: 1px solid var(--cm-border);
+}
+
+.form-actions .btn,
+.view-toolbar .btn {
+    font-size: 13px;
+    font-weight: 600;
+    padding: 9.5px 18px;
+}
+
+/* ==================== DETAIL KPI STRIP & INFO GRID ==================== */
+.kpi-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 14px;
+    margin-bottom: 20px;
+}
+
+.kpi-tile {
+    background: var(--cm-surface);
+    border: 1px solid var(--cm-border);
+    border-radius: 14px;
+    padding: 16px 18px;
+    box-shadow: var(--cm-shadow-sm);
+}
+
+.kpi-tile .kpi-label {
+    font-size: 11.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--cm-text-muted);
+    display: block;
+    margin-bottom: 6px;
+}
+
+.kpi-tile .kpi-value {
+    font-size: 22px;
+    font-weight: 800;
+    color: var(--cm-text);
+    letter-spacing: -0.5px;
+}
+
+.kpi-tile.kpi-highlight {
+    background: linear-gradient(135deg, #eff6ff 0%, #ffffff 100%);
+    border-color: #bfdbfe;
+}
+
+.kpi-tile.kpi-highlight .kpi-value {
+    color: var(--cm-primary);
+}
+
+.detail-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 14px 20px;
+}
+
+.detail-item {
+    padding: 10px 13px;
+    border-radius: 10px;
+    background: var(--cm-surface-alt);
+    border: 1px solid var(--cm-border);
+}
+
+.detail-item span {
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--cm-text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 3px;
+}
+
+.detail-item strong {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--cm-text);
+}
+
+/* ==================== REPORT CARDS ==================== */
+.report-card {
+    padding: 26px;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.report-card:hover {
+    transform: translateY(-3px);
+    box-shadow: var(--cm-shadow-md);
+}
+
+.report-icon {
+    width: 50px;
+    height: 50px;
+    border-radius: 14px;
+    display: grid;
+    place-items: center;
+    font-size: 22px;
+    margin-bottom: 18px;
+}
+
+.pagination-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px 20px;
+    border-top: 1px solid var(--cm-border);
+    background: var(--cm-surface-alt);
+}
+
+@media (max-width: 760px) {
+    .view-toolbar {
+        align-items: stretch;
+        flex-direction: column;
+    }
+    .form-panel {
+        padding: 18px;
+    }
+    .page-heading h1 {
+        font-size: 22px;
+    }
+    .form-actions {
+        flex-wrap: wrap;
+    }
+    .form-actions .btn {
+        flex: 1;
+    }
+}

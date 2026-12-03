@@ -13,50 +13,123 @@
 %>
 <jsp:include page="/includes/header.jsp"/>
 <jsp:include page="/includes/menu.jsp"/>
+
 <div class="page-heading">
- <div><p class="eyebrow">GESTIÓN DE CARTERA</p><h1>Registrar pago</h1><p class="subtitle">Se cobra la siguiente cuota pendiente del préstamo, con su mora si está atrasada.</p></div>
+    <div>
+        <p class="eyebrow">VENTANILLA DE COBRO</p>
+        <h1>Registrar pago de cuota</h1>
+        <p class="subtitle">Liquida en orden cronológico la cuota pendiente más antigua junto con su mora al día.</p>
+    </div>
+    <a class="btn btn-outline-secondary btn-sm px-3" href="<%=ctx%>/pagos?accion=listar">
+        <i class="bi bi-arrow-left me-1"></i> Historial de pagos
+    </a>
 </div>
-<% if (error != null) { %><div class="alert alert-danger"><%=Web.esc(error)%></div><% } %>
+
+<% if (error != null) { %>
+    <div class="alert alert-danger d-flex align-items-center gap-2">
+        <i class="bi bi-exclamation-octagon-fill"></i><span><%=Web.esc(error)%></span>
+    </div>
+<% } %>
 <% if (prestamos == null || prestamos.isEmpty()) { %>
- <div class="alert alert-warning">No hay préstamos activos o en mora. Un préstamo recibe pagos después de aprobarlo y desembolsarlo.</div>
+    <div class="alert alert-warning d-flex align-items-center gap-2">
+        <i class="bi bi-info-circle-fill"></i>
+        <span>No existen préstamos activos o en mora con cuotas por cobrar en este momento.</span>
+    </div>
 <% } %>
 
 <div class="panel form-panel">
- <!-- Paso 1: elegir el préstamo (recarga la página para mostrar la cuota) -->
- <form method="get" action="<%=ctx%>/pagos" class="row g-3">
-  <input type="hidden" name="accion" value="nuevo">
-  <div class="col-md-9"><label class="form-label">Préstamo *</label>
-   <select class="form-select" name="prestamoId" required onchange="this.form.submit()">
-    <option value="">Seleccione un préstamo</option>
-    <% if (prestamos != null) for (Prestamo x : prestamos) { %>
-     <option value="<%=x.getId()%>" <%=x.getId() == sel ? "selected" : ""%>><%=Web.esc(x.getNumeroPrestamo())%> — <%=Web.esc(x.getCliente().getNombreCompleto())%> (<%=x.getEstado().getDescripcion()%>)</option>
-    <% } %>
-   </select></div>
-  <div class="col-md-3 d-flex align-items-end"><button class="btn btn-outline-secondary w-100" type="submit">Ver cuota</button></div>
- </form>
+    <div class="form-section-title mb-3">1. Seleccionar préstamo vigente</div>
+    <form method="get" action="<%=ctx%>/pagos" class="row g-3 align-items-end">
+        <input type="hidden" name="accion" value="nuevo">
+        <div class="col-md-9">
+            <label class="form-label">Préstamo activo o en mora *</label>
+            <select class="form-select" name="prestamoId" required onchange="this.form.submit()">
+                <option value="">Seleccione un préstamo para calcular su cuota...</option>
+                <% if (prestamos != null) for (Prestamo x : prestamos) { %>
+                    <option value="<%=x.getId()%>" <%=x.getId() == sel ? "selected" : ""%>>
+                        <%=Web.esc(x.getNumeroPrestamo())%> — <%=Web.esc(x.getCliente().getNombreCompleto())%> (<%=x.getEstado().getDescripcion()%>)
+                    </option>
+                <% } %>
+            </select>
+        </div>
+        <div class="col-md-3">
+            <button class="btn btn-outline-primary w-100" type="submit">
+                <i class="bi bi-calculator me-1"></i> Liquidar cuota
+            </button>
+        </div>
+    </form>
 
- <% if (p != null) { %>
- <hr>
- <% if (cuota == null) { %>
-  <div class="alert alert-info mb-0">El préstamo <%=Web.esc(p.getNumeroPrestamo())%> no tiene cuotas pendientes.</div>
- <% } else { %>
-  <div class="row g-3 mb-3">
-   <div class="col-md-3"><strong>Cuota:</strong> #<%=cuota.getNumeroCuota()%></div>
-   <div class="col-md-3"><strong>Vence:</strong> <%=Formato.fecha(cuota.getFechaVencimiento())%></div>
-   <div class="col-md-3"><strong>Monto cuota:</strong> <%=Formato.moneda(cuota.getMontoCuota())%></div>
-   <div class="col-md-3"><strong>Mora al día:</strong> <%=Formato.moneda(mora)%></div>
-   <div class="col-12 fs-5"><strong>Total a cobrar: <%=Formato.moneda(cuota.getMontoCuota().add(mora))%></strong></div>
-  </div>
-  <!-- Paso 2: cobrar -->
-  <form action="<%=ctx%>/pagos" method="post" class="row g-3" onsubmit="return confirm('¿Registrar el pago de la cuota #<%=cuota.getNumeroCuota()%>?');">
-   <input type="hidden" name="prestamo_id" value="<%=p.getId()%>">
-   <div class="col-md-6"><label class="form-label">Método de pago *</label>
-    <select class="form-select" name="metodo" required><option value="">Seleccione</option>
-     <% for (MetodoPago m : MetodoPago.values()) { %><option value="<%=m.name()%>"><%=m.getDescripcion()%></option><% } %>
-    </select></div>
-   <div class="col-md-6"><label class="form-label">Referencia (tarjeta / transferencia)</label><input class="form-control" name="referencia" maxlength="60"></div>
-   <div class="form-actions"><a class="btn btn-light" href="<%=ctx%>/pagos?accion=listar">Cancelar</a><button class="btn btn-primary" type="submit">Registrar pago</button></div>
-  </form>
- <% } } %>
+    <% if (p != null) { %>
+        <hr class="my-4">
+        <% if (cuota == null) { %>
+            <div class="alert alert-info mb-0">
+                El préstamo <strong><%=Web.esc(p.getNumeroPrestamo())%></strong> ya no tiene cuotas pendientes por cobrar.
+            </div>
+        <% } else { %>
+            <div class="form-section-title mb-3">2. Desglose de la cuota #<%=cuota.getNumeroCuota()%> y registro en caja</div>
+
+            <div class="kpi-strip mb-4">
+                <div class="kpi-tile">
+                    <span class="kpi-label">Cuota / Vencimiento</span>
+                    <div class="fw-bold text-dark" style="font-size:16px">
+                        #<%=cuota.getNumeroCuota()%> · <%=Formato.fecha(cuota.getFechaVencimiento())%>
+                    </div>
+                </div>
+                <div class="kpi-tile">
+                    <span class="kpi-label">Valor de la cuota</span>
+                    <div class="kpi-value"><%=Formato.moneda(cuota.getMontoCuota())%></div>
+                </div>
+                <div class="kpi-tile">
+                    <span class="kpi-label">Recargo por mora</span>
+                    <div class="kpi-value <%=mora.signum() > 0 ? "text-danger" : "text-muted"%>"><%=Formato.moneda(mora)%></div>
+                </div>
+                <div class="kpi-tile kpi-highlight">
+                    <span class="kpi-label">Total exacto a cobrar</span>
+                    <div class="kpi-value"><%=Formato.moneda(cuota.getMontoCuota().add(mora))%></div>
+                </div>
+            </div>
+
+            <form action="<%=ctx%>/pagos" method="post" class="row g-3" id="formCobro"
+                  onsubmit="return confirm('¿Confirmas registrar el pago de la cuota #<%=cuota.getNumeroCuota()%> por <%=Formato.moneda(cuota.getMontoCuota().add(mora))%>?');">
+                <input type="hidden" name="prestamo_id" value="<%=p.getId()%>">
+                <div class="col-md-6">
+                    <label class="form-label">Método de pago *</label>
+                    <select class="form-select" name="metodo" id="metodoPago" required>
+                        <option value="">Seleccione medio de pago</option>
+                        <% for (MetodoPago m : MetodoPago.values()) { %>
+                            <option value="<%=m.name()%>"><%=m.getDescripcion()%></option>
+                        <% } %>
+                    </select>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" id="lblReferencia">Comprobante o referencia bancaria</label>
+                    <input class="form-control" name="referencia" id="inpReferencia" maxlength="60"
+                           placeholder="Obligatorio en tarjeta o transferencia">
+                </div>
+                <div class="form-actions">
+                    <a class="btn btn-outline-secondary" href="<%=ctx%>/pagos?accion=listar">Cancelar</a>
+                    <button class="btn btn-primary px-4" type="submit">
+                        <i class="bi bi-check2-circle me-1"></i> Confirmar cobro y emitir recibo
+                    </button>
+                </div>
+            </form>
+            <script>
+                (function () {
+                    const selMetodo = document.getElementById('metodoPago');
+                    const inpRef = document.getElementById('inpReferencia');
+                    const lblRef = document.getElementById('lblReferencia');
+                    if (selMetodo && inpRef) {
+                        selMetodo.addEventListener('change', function () {
+                            const exige = selMetodo.value && selMetodo.value !== 'EFECTIVO';
+                            inpRef.required = exige;
+                            lblRef.textContent = exige
+                                ? 'Comprobante o referencia bancaria *'
+                                : 'Comprobante o referencia bancaria (opcional)';
+                        });
+                    }
+                })();
+            </script>
+        <% } %>
+    <% } %>
 </div>
 <jsp:include page="/includes/footer.jsp"/>

@@ -121,10 +121,11 @@ public class FiltroSesion implements Filter {
                 || coincideModulo(ruta, "/prestamos", "/views/prestamos")
                 || coincideModulo(ruta, "/garantias", "/views/garantias")
                 || coincideModulo(ruta, "/simulador", "/views/simulador")) {
-            // Permitir al Cajero consultar el plan de pagos (solo lectura GET) para apoyar cobros
+            // Permitir al Cajero consultar detalle y plan de pagos (solo lectura GET) para apoyar cobros
             if ("GET".equalsIgnoreCase(req.getMethod())
                     && "/prestamos".equals(ruta)
-                    && "plan-pagos".equalsIgnoreCase(req.getParameter("accion"))
+                    && ("plan-pagos".equalsIgnoreCase(req.getParameter("accion"))
+                        || "detalle".equalsIgnoreCase(req.getParameter("accion")))
                     && Sesion.tieneRol(req, Rol.CAJERO)) {
                 return true;
             }
