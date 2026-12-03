@@ -1,0 +1,763 @@
+﻿/* =====================================================================
+   CrediManager - 03. Ajuste a la hora de Honduras
+   ---------------------------------------------------------------------
+   Problema: Azure SQL trabaja en UTC (6 horas adelante de Honduras).
+   Desde las 6:00 p.m. la base cree que ya es el día siguiente: guarda
+   aprobaciones con fecha de mañana y luego no deja desembolsar
+   ("La fecha de desembolso no puede ser futura").
+
+   Qué hace este script (se puede ejecutar más de una vez, no borra datos):
+     1. Crea dbo.fn_Ahora() y dbo.fn_Hoy() con la fecha/hora de Honduras.
+     2. Cambia los valores por defecto de las tablas para usarlas.
+     3. Vuelve a crear funciones, triggers, procedimientos y vistas
+        con la hora de Honduras (mismo código de CrediManagerDB.sql).
+     4. Deja libre la fecha de desembolso: puede ser futura y anterior a la
+        aprobación; solo no puede ser anterior a la fecha de solicitud.
+        También permite cobrar en cualquier fecha desde la solicitud:
+        antes del desembolso (pago adelantado) o en fechas futuras (para
+        probar la mora); la mora se calcula contra la fecha del pago.
+     5. Corrige solicitudes y aprobaciones que quedaron con fecha "de mañana".
+   ===================================================================== */
+
+USE CrediManager;
+GO
+
+/* =====================================================================
+   FECHA Y HORA DE HONDURAS
+   ---------------------------------------------------------------------
+   Azure SQL trabaja en UTC (6 horas adelante de Honduras). Con la hora
+   del servidor, desde las 6:00 p.m. la base creería que ya es el día
+   siguiente y rechazaría desembolsos, pagos y aprobaciones de "hoy".
+   Por eso todo el script usa dbo.fn_Ahora() y dbo.fn_Hoy().
+   'Central America Standard Time' = UTC-6, sin horario de verano.
+   ===================================================================== */
+IF OBJECT_ID('dbo.fn_Ahora', 'FN') IS NULL
+    EXEC('CREATE FUNCTION dbo.fn_Ahora() RETURNS DATETIME2(0) AS
+          BEGIN
+              RETURN CAST(SYSDATETIMEOFFSET() AT TIME ZONE ''Central America Standard Time'' AS DATETIME2(0));
+          END');
+GO
+
+CREATE OR ALTER FUNCTION dbo.fn_Hoy() RETURNS DATE AS
+BEGIN
+    RETURN CAST(dbo.fn_Ahora() AS DATE);
+END;
+GO
+
+
+/* ---------- Valores por defecto de las tablas ---------- */
+ALTER TABLE dbo.Usuarios DROP CONSTRAINT DF_Usuarios_Fecha;
+ALTER TABLE dbo.Usuarios ADD CONSTRAINT DF_Usuarios_Fecha DEFAULT dbo.fn_Ahora() FOR fecha_registro;
+ALTER TABLE dbo.Clientes DROP CONSTRAINT DF_Clientes_Fecha;
+ALTER TABLE dbo.Clientes ADD CONSTRAINT DF_Clientes_Fecha DEFAULT dbo.fn_Ahora() FOR fecha_registro;
+ALTER TABLE dbo.TiposPrestamo DROP CONSTRAINT DF_TiposPrestamo_Fecha;
+ALTER TABLE dbo.TiposPrestamo ADD CONSTRAINT DF_TiposPrestamo_Fecha DEFAULT dbo.fn_Ahora() FOR fecha_registro;
+ALTER TABLE dbo.Prestamos DROP CONSTRAINT DF_Prestamos_FechaSol;
+ALTER TABLE dbo.Prestamos ADD CONSTRAINT DF_Prestamos_FechaSol DEFAULT CAST(dbo.fn_Ahora() AS DATE) FOR fecha_solicitud;
+ALTER TABLE dbo.Prestamos DROP CONSTRAINT DF_Prestamos_Fecha;
+ALTER TABLE dbo.Prestamos ADD CONSTRAINT DF_Prestamos_Fecha DEFAULT dbo.fn_Ahora() FOR fecha_registro;
+ALTER TABLE dbo.Garantias DROP CONSTRAINT DF_Garantias_Fecha;
+ALTER TABLE dbo.Garantias ADD CONSTRAINT DF_Garantias_Fecha DEFAULT dbo.fn_Ahora() FOR fecha_registro;
+ALTER TABLE dbo.Fiadores DROP CONSTRAINT DF_Fiadores_Fecha;
+ALTER TABLE dbo.Fiadores ADD CONSTRAINT DF_Fiadores_Fecha DEFAULT dbo.fn_Ahora() FOR fecha_registro;
+ALTER TABLE dbo.Pagos DROP CONSTRAINT DF_Pagos_Fecha;
+ALTER TABLE dbo.Pagos ADD CONSTRAINT DF_Pagos_Fecha DEFAULT dbo.fn_Ahora() FOR fecha_pago;
+ALTER TABLE dbo.Auditoria DROP CONSTRAINT DF_Auditoria_Fecha;
+ALTER TABLE dbo.Auditoria ADD CONSTRAINT DF_Auditoria_Fecha DEFAULT dbo.fn_Ahora() FOR fecha;
+GO
+
+
+/* =====================================================================
+   8. FUNCIONES
+   ===================================================================== */
+
+-- Cuota mensual fija (sistema francés): C = P * i(1+i)^n / ((1+i)^n - 1), con i = tasa anual / 12 / 100
+-- AmortizacionService (Java) debe usar la misma fórmula y el mismo redondeo para que el simulador coincida.
+CREATE OR ALTER FUNCTION dbo.fn_CalcularCuota (
+    @monto        DECIMAL(12,2),
+    @tasa_anual   DECIMAL(5,2),
+    @plazo_meses  INT
+)
+RETURNS DECIMAL(12,2)
+AS
+BEGIN
+    IF @monto IS NULL OR @tasa_anual IS NULL OR @plazo_meses IS NULL OR @plazo_meses <= 0
+        RETURN NULL;
+
+    DECLARE @i FLOAT = CAST(@tasa_anual AS FLOAT) / 1200.0;
+    IF @i = 0
+        RETURN CAST(ROUND(@monto / @plazo_meses, 2) AS DECIMAL(12,2));
+
+    DECLARE @factor FLOAT = POWER(1.0E0 + @i, @plazo_meses);
+    RETURN CAST(ROUND(CAST(@monto AS FLOAT) * @i * @factor / (@factor - 1.0E0), 2) AS DECIMAL(12,2));
+END;
+GO
+
+-- Mora de una cuota atrasada: porcentaje mensual prorrateado por día
+CREATE OR ALTER FUNCTION dbo.fn_CalcularMora (
+    @monto_cuota      DECIMAL(12,2),
+    @porcentaje_mora  DECIMAL(5,2),
+    @dias_atraso      INT
+)
+RETURNS DECIMAL(12,2)
+AS
+BEGIN
+    IF @monto_cuota IS NULL OR @porcentaje_mora IS NULL OR @dias_atraso IS NULL OR @dias_atraso <= 0
+        RETURN 0;
+    RETURN CAST(ROUND(@monto_cuota * @porcentaje_mora / 100.0 * @dias_atraso / 30.0, 2) AS DECIMAL(12,2));
+END;
+GO
+
+-- Resumen de un préstamo: lo que se debe pagar, lo pagado y lo pendiente.
+-- El saldo no se guarda en la tabla (es un dato derivado); se calcula aquí.
+CREATE OR ALTER FUNCTION dbo.fn_ResumenPrestamo (@prestamo_id INT)
+RETURNS TABLE
+AS
+RETURN
+    SELECT
+        cu.total_a_pagar,
+        cu.total_pagado,
+        pg.mora_pagada,
+        cu.capital_pendiente,
+        cu.saldo_pendiente,
+        cu.cuotas_pagadas,
+        cu.cuotas_pendientes,
+        cu.cuotas_vencidas,
+        cu.proximo_vencimiento
+    FROM (
+        SELECT
+            ISNULL(SUM(c.monto_cuota), 0)                                         AS total_a_pagar,
+            ISNULL(SUM(CASE WHEN c.estado = 'PAGADA'  THEN c.monto_cuota END), 0) AS total_pagado,
+            ISNULL(SUM(CASE WHEN c.estado <> 'PAGADA' THEN c.capital END), 0)     AS capital_pendiente,
+            ISNULL(SUM(CASE WHEN c.estado <> 'PAGADA' THEN c.monto_cuota END), 0) AS saldo_pendiente,
+            COUNT(CASE WHEN c.estado = 'PAGADA'  THEN 1 END)                      AS cuotas_pagadas,
+            COUNT(CASE WHEN c.estado <> 'PAGADA' THEN 1 END)                      AS cuotas_pendientes,
+            COUNT(CASE WHEN c.estado = 'VENCIDA' THEN 1 END)                      AS cuotas_vencidas,
+            MIN(CASE WHEN c.estado <> 'PAGADA' THEN c.fecha_vencimiento END)      AS proximo_vencimiento
+        FROM dbo.Cuotas c
+        WHERE c.prestamo_id = @prestamo_id
+    ) cu
+    CROSS JOIN (
+        SELECT ISNULL(SUM(p.mora), 0) AS mora_pagada
+        FROM dbo.Pagos p
+        WHERE p.prestamo_id = @prestamo_id
+    ) pg;
+GO
+
+
+/* =====================================================================
+   9. TRIGGERS
+   ===================================================================== */
+
+-- Auditoría: cada cambio de estado de un préstamo
+CREATE OR ALTER TRIGGER dbo.trg_Prestamos_AuditoriaEstado
+ON dbo.Prestamos
+AFTER UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF NOT UPDATE(estado) RETURN;
+
+    INSERT INTO dbo.Auditoria (tabla, operacion, registro_id, campo, valor_anterior, valor_nuevo)
+    SELECT 'Prestamos', 'UPDATE', i.prestamo_id, 'estado', d.estado, i.estado
+    FROM inserted i INNER JOIN deleted d ON d.prestamo_id = i.prestamo_id
+    WHERE i.estado <> d.estado;
+END;
+GO
+
+-- Las condiciones (cliente, tipo, monto, plazo, tasa) solo se cambian mientras la solicitud está en SOLICITADO
+CREATE OR ALTER TRIGGER dbo.trg_Prestamos_ProtegerCondiciones
+ON dbo.Prestamos
+AFTER UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF NOT (UPDATE(cliente_id) OR UPDATE(tipo_prestamo_id) OR UPDATE(monto) OR UPDATE(plazo_meses)
+            OR UPDATE(tasa_interes_anual) OR UPDATE(porcentaje_mora)) RETURN;
+
+    IF EXISTS (SELECT 1
+               FROM inserted i INNER JOIN deleted d ON d.prestamo_id = i.prestamo_id
+               WHERE d.estado <> 'SOLICITADO'
+                 AND (i.cliente_id <> d.cliente_id OR i.tipo_prestamo_id <> d.tipo_prestamo_id
+                      OR i.monto <> d.monto OR i.plazo_meses <> d.plazo_meses
+                      OR i.tasa_interes_anual <> d.tasa_interes_anual OR i.porcentaje_mora <> d.porcentaje_mora))
+    BEGIN
+        THROW 50010, 'Las condiciones de un préstamo solo se pueden modificar mientras está en estado SOLICITADO.', 1;
+    END
+END;
+GO
+
+-- Auditoría: cambios de tasa o mora de un tipo de préstamo (los préstamos ya registrados no cambian)
+CREATE OR ALTER TRIGGER dbo.trg_TiposPrestamo_Auditoria
+ON dbo.TiposPrestamo
+AFTER UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    INSERT INTO dbo.Auditoria (tabla, operacion, registro_id, campo, valor_anterior, valor_nuevo)
+    SELECT 'TiposPrestamo', 'UPDATE', i.tipo_prestamo_id, 'tasa_interes_anual',
+           CAST(d.tasa_interes_anual AS VARCHAR(20)), CAST(i.tasa_interes_anual AS VARCHAR(20))
+    FROM inserted i INNER JOIN deleted d ON d.tipo_prestamo_id = i.tipo_prestamo_id
+    WHERE i.tasa_interes_anual <> d.tasa_interes_anual;
+
+    INSERT INTO dbo.Auditoria (tabla, operacion, registro_id, campo, valor_anterior, valor_nuevo)
+    SELECT 'TiposPrestamo', 'UPDATE', i.tipo_prestamo_id, 'porcentaje_mora',
+           CAST(d.porcentaje_mora AS VARCHAR(20)), CAST(i.porcentaje_mora AS VARCHAR(20))
+    FROM inserted i INNER JOIN deleted d ON d.tipo_prestamo_id = i.tipo_prestamo_id
+    WHERE i.porcentaje_mora <> d.porcentaje_mora;
+END;
+GO
+
+
+/* =====================================================================
+   10. PROCEDIMIENTOS ALMACENADOS
+   ---------------------------------------------------------------------
+   Los errores de negocio se lanzan con THROW 5xxxx: los DAO los muestran
+   tal cual al usuario (ver CrediDAOBase.error en Java).
+   ===================================================================== */
+
+-- 10.1 Registrar una solicitud de préstamo
+--      Valida cliente y tipo activos, monto y plazo dentro de los límites del tipo,
+--      y copia la tasa y la mora del tipo (condiciones pactadas).
+CREATE OR ALTER PROCEDURE dbo.sp_RegistrarSolicitud
+    @cliente_id        INT,
+    @tipo_prestamo_id  INT,
+    @usuario_id        INT,
+    @monto             DECIMAL(12,2),
+    @plazo_meses       INT,
+    @destino           VARCHAR(200) = NULL,
+    @fecha_solicitud   DATE = NULL,
+    @prestamo_id       INT = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @msg NVARCHAR(300);
+    DECLARE @tasa DECIMAL(5,2), @mora DECIMAL(5,2), @min DECIMAL(12,2), @max DECIMAL(12,2),
+            @pmin INT, @pmax INT, @tipo_activo BIT;
+
+    SET @fecha_solicitud = ISNULL(@fecha_solicitud, dbo.fn_Hoy());
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Clientes WHERE cliente_id = @cliente_id AND activo = 1)
+        THROW 50001, 'El cliente no existe o está inactivo.', 1;
+    IF NOT EXISTS (SELECT 1 FROM dbo.Usuarios WHERE usuario_id = @usuario_id AND activo = 1)
+        THROW 50002, 'El usuario que registra la solicitud no existe o está inactivo.', 1;
+
+    SELECT @tasa = tasa_interes_anual, @mora = porcentaje_mora, @min = monto_minimo, @max = monto_maximo,
+           @pmin = plazo_minimo_meses, @pmax = plazo_maximo_meses, @tipo_activo = activo
+    FROM dbo.TiposPrestamo WHERE tipo_prestamo_id = @tipo_prestamo_id;
+
+    IF @tipo_activo IS NULL OR @tipo_activo = 0
+        THROW 50003, 'El tipo de préstamo no existe o está inactivo.', 1;
+    IF @monto IS NULL OR @monto < @min OR @monto > @max
+    BEGIN
+        SET @msg = CONCAT('El monto debe estar entre ', @min, ' y ', @max, ' para este tipo de préstamo.');
+        THROW 50004, @msg, 1;
+    END
+    IF @plazo_meses IS NULL OR @plazo_meses < @pmin OR @plazo_meses > @pmax
+    BEGIN
+        SET @msg = CONCAT('El plazo debe estar entre ', @pmin, ' y ', @pmax, ' meses para este tipo de préstamo.');
+        THROW 50005, @msg, 1;
+    END
+    IF @fecha_solicitud > dbo.fn_Hoy()
+        THROW 50006, 'La fecha de solicitud no puede ser futura.', 1;
+
+    INSERT INTO dbo.Prestamos (cliente_id, tipo_prestamo_id, usuario_id, monto, plazo_meses,
+                               tasa_interes_anual, porcentaje_mora, destino, fecha_solicitud)
+    VALUES (@cliente_id, @tipo_prestamo_id, @usuario_id, @monto, @plazo_meses,
+            @tasa, @mora, @destino, @fecha_solicitud);
+
+    SET @prestamo_id = SCOPE_IDENTITY();
+END;
+GO
+
+-- 10.2 Cambiar el estado de un préstamo validando el flujo (rechazar, pasar a mora manualmente).
+--      APROBADO, ACTIVO y CANCELADO tienen su propio procedimiento porque hacen más cosas.
+CREATE OR ALTER PROCEDURE dbo.sp_CambiarEstadoPrestamo
+    @prestamo_id    INT,
+    @estado_nuevo   VARCHAR(20),
+    @observaciones  VARCHAR(300) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @msg NVARCHAR(300), @estado VARCHAR(20);
+
+    IF @estado_nuevo IN ('APROBADO','ACTIVO','CANCELADO')
+        THROW 50030, 'Use sp_AprobarPrestamo, sp_DesembolsarPrestamo o sp_RegistrarPago para ese cambio de estado.', 1;
+    IF @estado_nuevo = 'RECHAZADO' AND (@observaciones IS NULL OR LEN(LTRIM(@observaciones)) = 0)
+        THROW 50031, 'Indique el motivo del rechazo.', 1;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        SELECT @estado = estado FROM dbo.Prestamos WITH (UPDLOCK, HOLDLOCK)
+        WHERE prestamo_id = @prestamo_id AND activo = 1;
+
+        IF @estado IS NULL
+            THROW 50020, 'El préstamo no existe o está inactivo.', 1;
+        IF NOT EXISTS (SELECT 1 FROM dbo.TransicionesEstadoPrestamo
+                       WHERE estado_actual = @estado AND estado_siguiente = @estado_nuevo)
+        BEGIN
+            SET @msg = CONCAT('No se puede pasar un préstamo de ', @estado, ' a ', @estado_nuevo, '.');
+            THROW 50032, @msg, 1;
+        END
+
+        UPDATE dbo.Prestamos
+        SET estado = @estado_nuevo,
+            observaciones = COALESCE(@observaciones, observaciones)
+        WHERE prestamo_id = @prestamo_id;
+
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+
+-- 10.3 Aprobar una solicitud
+--      Revisa de nuevo los límites del tipo, que tenga garantía o fiador si el tipo lo exige
+--      y que la cuota no pase del 40 % del ingreso mensual del cliente. Calcula la cuota.
+CREATE OR ALTER PROCEDURE dbo.sp_AprobarPrestamo
+    @prestamo_id       INT,
+    @fecha_aprobacion  DATE = NULL,
+    @observaciones     VARCHAR(300) = NULL,
+    @cuota_mensual     DECIMAL(12,2) = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @msg NVARCHAR(300);
+    DECLARE @estado VARCHAR(20), @monto DECIMAL(12,2), @plazo INT, @tasa DECIMAL(5,2),
+            @tipo INT, @cliente INT, @fecha_sol DATE;
+    DECLARE @min DECIMAL(12,2), @max DECIMAL(12,2), @pmin INT, @pmax INT, @requiere BIT;
+    DECLARE @ingreso DECIMAL(12,2), @cliente_activo BIT;
+
+    SET @fecha_aprobacion = ISNULL(@fecha_aprobacion, dbo.fn_Hoy());
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        SELECT @estado = estado, @monto = monto, @plazo = plazo_meses, @tasa = tasa_interes_anual,
+               @tipo = tipo_prestamo_id, @cliente = cliente_id, @fecha_sol = fecha_solicitud
+        FROM dbo.Prestamos WITH (UPDLOCK, HOLDLOCK)
+        WHERE prestamo_id = @prestamo_id AND activo = 1;
+
+        IF @estado IS NULL
+            THROW 50020, 'El préstamo no existe o está inactivo.', 1;
+        IF @estado <> 'SOLICITADO'
+            THROW 50021, 'Solo se puede aprobar un préstamo en estado SOLICITADO.', 1;
+        IF @fecha_aprobacion < @fecha_sol OR @fecha_aprobacion > dbo.fn_Hoy()
+            THROW 50022, 'La fecha de aprobación no puede ser anterior a la solicitud ni futura.', 1;
+
+        SELECT @min = monto_minimo, @max = monto_maximo, @pmin = plazo_minimo_meses,
+               @pmax = plazo_maximo_meses, @requiere = requiere_garantia
+        FROM dbo.TiposPrestamo WHERE tipo_prestamo_id = @tipo;
+
+        IF @monto < @min OR @monto > @max OR @plazo < @pmin OR @plazo > @pmax
+            THROW 50023, 'El monto o el plazo ya no cumplen los límites del tipo de préstamo.', 1;
+
+        IF @requiere = 1
+           AND NOT EXISTS (SELECT 1 FROM dbo.Garantias WHERE prestamo_id = @prestamo_id AND activo = 1)
+           AND NOT EXISTS (SELECT 1 FROM dbo.Fiadores  WHERE prestamo_id = @prestamo_id AND activo = 1)
+            THROW 50024, 'Este tipo de préstamo exige registrar una garantía o un fiador antes de aprobarlo.', 1;
+
+        SELECT @ingreso = ingreso_mensual, @cliente_activo = activo FROM dbo.Clientes WHERE cliente_id = @cliente;
+        IF @cliente_activo = 0
+            THROW 50025, 'El cliente está inactivo.', 1;
+
+        SET @cuota_mensual = dbo.fn_CalcularCuota(@monto, @tasa, @plazo);
+
+        IF @cuota_mensual > @ingreso * 0.40
+        BEGIN
+            SET @msg = CONCAT('La cuota (', @cuota_mensual, ') supera el 40 % del ingreso mensual del cliente (',
+                              @ingreso, '). Reduzca el monto o aumente el plazo.');
+            THROW 50026, @msg, 1;
+        END
+
+        UPDATE dbo.Prestamos
+        SET estado = 'APROBADO',
+            fecha_aprobacion = @fecha_aprobacion,
+            cuota_mensual = @cuota_mensual,
+            observaciones = COALESCE(@observaciones, observaciones)
+        WHERE prestamo_id = @prestamo_id;
+
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+
+-- 10.4 Desembolsar un préstamo aprobado y generar su plan de pagos
+--      En una sola transacción: pasa a ACTIVO y crea una cuota por mes.
+--      Cada cuota: interés = saldo * i; capital = cuota - interés.
+--      La última cuota liquida el saldo exacto (ajusta los centavos del redondeo).
+CREATE OR ALTER PROCEDURE dbo.sp_DesembolsarPrestamo
+    @prestamo_id       INT,
+    @fecha_desembolso  DATE = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @estado VARCHAR(20), @monto DECIMAL(12,2), @plazo INT, @tasa DECIMAL(5,2),
+            @cuota DECIMAL(12,2), @fecha_apr DATE;
+    DECLARE @i DECIMAL(18,10), @saldo DECIMAL(12,2), @interes DECIMAL(12,2), @capital DECIMAL(12,2), @n INT;
+
+    SET @fecha_desembolso = ISNULL(@fecha_desembolso, dbo.fn_Hoy());
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        SELECT @estado = estado, @monto = monto, @plazo = plazo_meses, @tasa = tasa_interes_anual,
+               @cuota = cuota_mensual, @fecha_apr = fecha_aprobacion
+        FROM dbo.Prestamos WITH (UPDLOCK, HOLDLOCK)
+        WHERE prestamo_id = @prestamo_id AND activo = 1;
+
+        IF @estado IS NULL
+            THROW 50020, 'El préstamo no existe o está inactivo.', 1;
+        IF @estado <> 'APROBADO'
+            THROW 50033, 'Solo se puede desembolsar un préstamo en estado APROBADO.', 1;
+        -- Fecha de desembolso libre (puede ser futura); solo no puede ser anterior a la solicitud
+        IF @fecha_desembolso < (SELECT fecha_solicitud FROM dbo.Prestamos WHERE prestamo_id = @prestamo_id)
+            THROW 50034, 'La fecha de desembolso no puede ser anterior a la fecha de solicitud.', 1;
+        IF EXISTS (SELECT 1 FROM dbo.Cuotas WHERE prestamo_id = @prestamo_id)
+            THROW 50035, 'El préstamo ya tiene un plan de pagos.', 1;
+
+        SET @i = CAST(@tasa AS DECIMAL(18,10)) / 1200;
+        SET @saldo = @monto;
+        SET @n = 1;
+
+        WHILE @n <= @plazo
+        BEGIN
+            SET @interes = ROUND(@saldo * @i, 2);
+            SET @capital = CASE WHEN @n = @plazo THEN @saldo ELSE @cuota - @interes END;
+            IF @capital > @saldo SET @capital = @saldo;
+            IF @capital < 0      SET @capital = 0;
+            SET @saldo = @saldo - @capital;
+
+            INSERT INTO dbo.Cuotas (prestamo_id, numero_cuota, fecha_vencimiento, capital, interes, monto_cuota, saldo_restante)
+            VALUES (@prestamo_id, @n, DATEADD(MONTH, @n, @fecha_desembolso), @capital, @interes, @capital + @interes, @saldo);
+
+            SET @n = @n + 1;
+        END
+
+        UPDATE dbo.Prestamos
+        SET estado = 'ACTIVO', fecha_desembolso = @fecha_desembolso
+        WHERE prestamo_id = @prestamo_id;
+
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+
+-- 10.5 Registrar el pago de la siguiente cuota pendiente (la más antigua)
+--      Calcula los días de atraso y la mora; marca la cuota como PAGADA.
+--      Si era la última, el préstamo pasa a CANCELADO; si estaba EN_MORA y ya no
+--      debe cuotas atrasadas, vuelve a ACTIVO.
+--      Control de concurrencia: bloquea el préstamo y la cuota (UPDLOCK), así dos
+--      cajeros no pueden cobrar la misma cuota; además UQ_Pagos_Cuota lo impide.
+CREATE OR ALTER PROCEDURE dbo.sp_RegistrarPago
+    @prestamo_id   INT,
+    @usuario_id    INT,
+    @metodo        VARCHAR(15),
+    @referencia    VARCHAR(60) = NULL,
+    @fecha_pago    DATE = NULL,
+    @pago_id       INT = NULL OUTPUT,
+    @total_pagado  DECIMAL(12,2) = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @hoy DATE = dbo.fn_Hoy();
+    DECLARE @estado VARCHAR(20), @porcentaje_mora DECIMAL(5,2), @fecha_sol DATE;
+    DECLARE @cuota_id INT, @vencimiento DATE, @monto DECIMAL(12,2), @dias INT, @mora DECIMAL(12,2);
+
+    SET @fecha_pago = ISNULL(@fecha_pago, @hoy);
+
+    IF @metodo IS NULL OR @metodo NOT IN ('EFECTIVO','TARJETA','TRANSFERENCIA')
+        THROW 50040, 'Método de pago no válido.', 1;
+    -- La fecha de pago es libre (permite registrar pagos atrasados y probar la mora);
+    -- solo se valida más abajo que no sea anterior a la solicitud del préstamo.
+    IF NOT EXISTS (SELECT 1 FROM dbo.Usuarios WHERE usuario_id = @usuario_id AND activo = 1)
+        THROW 50002, 'El usuario que registra el pago no existe o está inactivo.', 1;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        SELECT @estado = estado, @porcentaje_mora = porcentaje_mora, @fecha_sol = fecha_solicitud
+        FROM dbo.Prestamos WITH (UPDLOCK, HOLDLOCK)
+        WHERE prestamo_id = @prestamo_id AND activo = 1;
+
+        IF @estado IS NULL
+            THROW 50020, 'El préstamo no existe o está inactivo.', 1;
+        IF @estado NOT IN ('ACTIVO','EN_MORA')
+            THROW 50042, 'Solo se pueden registrar pagos de préstamos ACTIVOS o EN MORA.', 1;
+        -- Se permite el pago adelantado (antes de la fecha de desembolso); solo no antes de la solicitud
+        IF @fecha_pago < @fecha_sol
+            THROW 50043, 'La fecha de pago no puede ser anterior a la fecha de solicitud del préstamo.', 1;
+
+        SELECT TOP (1) @cuota_id = cuota_id, @vencimiento = fecha_vencimiento, @monto = monto_cuota
+        FROM dbo.Cuotas WITH (UPDLOCK, HOLDLOCK)
+        WHERE prestamo_id = @prestamo_id AND estado <> 'PAGADA'
+        ORDER BY numero_cuota;
+
+        IF @cuota_id IS NULL
+            THROW 50044, 'El préstamo no tiene cuotas pendientes.', 1;
+
+        SET @dias = CASE WHEN @fecha_pago > @vencimiento THEN DATEDIFF(DAY, @vencimiento, @fecha_pago) ELSE 0 END;
+        SET @mora = dbo.fn_CalcularMora(@monto, @porcentaje_mora, @dias);
+
+        INSERT INTO dbo.Pagos (prestamo_id, cuota_id, usuario_id, fecha_pago, monto_cuota, mora, dias_atraso, metodo, referencia)
+        VALUES (@prestamo_id, @cuota_id, @usuario_id,
+                CASE WHEN @fecha_pago = @hoy THEN dbo.fn_Ahora() ELSE CAST(@fecha_pago AS DATETIME2(0)) END,
+                @monto, @mora, @dias, @metodo, NULLIF(LTRIM(RTRIM(@referencia)), ''));
+
+        SET @pago_id = SCOPE_IDENTITY();
+        SET @total_pagado = @monto + @mora;
+
+        UPDATE dbo.Cuotas SET estado = 'PAGADA', fecha_pago = @fecha_pago WHERE cuota_id = @cuota_id;
+
+        IF NOT EXISTS (SELECT 1 FROM dbo.Cuotas WHERE prestamo_id = @prestamo_id AND estado <> 'PAGADA')
+        BEGIN
+            UPDATE dbo.Prestamos SET estado = 'CANCELADO' WHERE prestamo_id = @prestamo_id;
+        END
+        ELSE IF @estado = 'EN_MORA'
+             AND NOT EXISTS (SELECT 1 FROM dbo.Cuotas
+                             WHERE prestamo_id = @prestamo_id AND estado <> 'PAGADA' AND fecha_vencimiento < @hoy)
+        BEGIN
+            UPDATE dbo.Prestamos SET estado = 'ACTIVO' WHERE prestamo_id = @prestamo_id;
+        END
+
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+
+-- 10.6 Actualizar la mora: marca como VENCIDA cada cuota sin pagar cuyo vencimiento ya pasó
+--      y pasa a EN_MORA los préstamos ACTIVOS que tengan alguna cuota vencida.
+--      La aplicación lo ejecuta al iniciar sesión o al abrir el tablero.
+CREATE OR ALTER PROCEDURE dbo.sp_ActualizarMora
+    @fecha              DATE = NULL,
+    @cuotas_vencidas    INT = NULL OUTPUT,
+    @prestamos_en_mora  INT = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    SET @fecha = ISNULL(@fecha, dbo.fn_Hoy());
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        UPDATE dbo.Cuotas
+        SET estado = 'VENCIDA'
+        WHERE estado = 'PENDIENTE' AND fecha_vencimiento < @fecha;
+        SET @cuotas_vencidas = @@ROWCOUNT;
+
+        UPDATE p
+        SET p.estado = 'EN_MORA'
+        FROM dbo.Prestamos p
+        WHERE p.estado = 'ACTIVO'
+          AND EXISTS (SELECT 1 FROM dbo.Cuotas c WHERE c.prestamo_id = p.prestamo_id AND c.estado = 'VENCIDA');
+        SET @prestamos_en_mora = @@ROWCOUNT;
+
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+
+
+/* =====================================================================
+   11. VISTAS ADMINISTRATIVAS
+   ===================================================================== */
+
+-- Resumen de préstamos con cliente, tipo, estado y lo pagado / pendiente
+CREATE OR ALTER VIEW dbo.vw_PrestamosResumen
+AS
+SELECT
+    p.prestamo_id,
+    p.numero_prestamo,
+    p.cliente_id,
+    c.identificacion,
+    c.nombre                               AS cliente_nombre,
+    c.apellido                             AS cliente_apellido,
+    CONCAT(c.nombre, ' ', c.apellido)      AS cliente,
+    c.telefono,
+    p.tipo_prestamo_id,
+    t.nombre                               AS tipo_prestamo,
+    p.usuario_id,
+    u.nombre_completo                      AS registrado_por,
+    p.monto,
+    p.plazo_meses,
+    p.tasa_interes_anual,
+    p.porcentaje_mora,
+    p.cuota_mensual,
+    p.destino,
+    p.estado,
+    e.descripcion                          AS estado_descripcion,
+    p.fecha_solicitud,
+    p.fecha_aprobacion,
+    p.fecha_desembolso,
+    p.observaciones,
+    p.activo,
+    p.fecha_registro,
+    r.total_a_pagar,
+    r.total_pagado,
+    r.mora_pagada,
+    r.capital_pendiente,
+    r.saldo_pendiente,
+    r.cuotas_pagadas,
+    r.cuotas_pendientes,
+    r.cuotas_vencidas,
+    r.proximo_vencimiento
+FROM dbo.Prestamos p
+INNER JOIN dbo.Clientes c         ON c.cliente_id       = p.cliente_id
+INNER JOIN dbo.TiposPrestamo t    ON t.tipo_prestamo_id = p.tipo_prestamo_id
+INNER JOIN dbo.EstadosPrestamo e  ON e.codigo           = p.estado
+INNER JOIN dbo.Usuarios u         ON u.usuario_id       = p.usuario_id
+CROSS APPLY dbo.fn_ResumenPrestamo(p.prestamo_id) r
+WHERE p.activo = 1;
+GO
+
+-- Cuotas atrasadas con los días de atraso y la mora al día de hoy (para cobranza)
+CREATE OR ALTER VIEW dbo.vw_CuotasVencidas
+AS
+SELECT
+    cu.cuota_id,
+    cu.prestamo_id,
+    p.numero_prestamo,
+    cl.identificacion,
+    CONCAT(cl.nombre, ' ', cl.apellido)                                   AS cliente,
+    cl.telefono,
+    cu.numero_cuota,
+    cu.fecha_vencimiento,
+    a.dias_atraso,
+    cu.monto_cuota,
+    dbo.fn_CalcularMora(cu.monto_cuota, p.porcentaje_mora, a.dias_atraso)                   AS mora_al_dia,
+    cu.monto_cuota + dbo.fn_CalcularMora(cu.monto_cuota, p.porcentaje_mora, a.dias_atraso)  AS total_a_pagar
+FROM dbo.Cuotas cu
+INNER JOIN dbo.Prestamos p ON p.prestamo_id = cu.prestamo_id
+INNER JOIN dbo.Clientes cl ON cl.cliente_id = p.cliente_id
+CROSS APPLY (SELECT DATEDIFF(DAY, cu.fecha_vencimiento, dbo.fn_Hoy()) AS dias_atraso) a
+WHERE cu.estado <> 'PAGADA'
+  AND cu.fecha_vencimiento < dbo.fn_Hoy()
+  AND p.activo = 1;
+GO
+
+-- Cartera por estado: cantidad de préstamos, monto prestado y saldo pendiente (GROUP BY)
+CREATE OR ALTER VIEW dbo.vw_CarteraPorEstado
+AS
+SELECT
+    e.codigo                              AS estado,
+    e.descripcion,
+    e.secuencia,
+    COUNT(p.prestamo_id)                  AS cantidad,
+    ISNULL(SUM(p.monto), 0)               AS monto_prestado,
+    ISNULL(SUM(r.saldo_pendiente), 0)     AS saldo_pendiente
+FROM dbo.EstadosPrestamo e
+LEFT JOIN dbo.Prestamos p ON p.estado = e.codigo AND p.activo = 1
+OUTER APPLY dbo.fn_ResumenPrestamo(p.prestamo_id) r
+GROUP BY e.codigo, e.descripcion, e.secuencia;
+GO
+
+-- Detalle de pagos (recibos) con cliente, cuota y cajero
+CREATE OR ALTER VIEW dbo.vw_PagosDetalle
+AS
+SELECT
+    pg.pago_id,
+    pg.numero_recibo,
+    pg.fecha_pago,
+    pg.prestamo_id,
+    p.numero_prestamo,
+    cl.identificacion,
+    CONCAT(cl.nombre, ' ', cl.apellido)   AS cliente,
+    pg.cuota_id,
+    cu.numero_cuota,
+    cu.fecha_vencimiento,
+    pg.dias_atraso,
+    pg.monto_cuota,
+    pg.mora,
+    pg.total,
+    pg.metodo,
+    pg.referencia,
+    pg.usuario_id,
+    u.nombre_completo                     AS cajero
+FROM dbo.Pagos pg
+INNER JOIN dbo.Cuotas cu    ON cu.cuota_id    = pg.cuota_id
+INNER JOIN dbo.Prestamos p  ON p.prestamo_id  = pg.prestamo_id
+INNER JOIN dbo.Clientes cl  ON cl.cliente_id  = p.cliente_id
+INNER JOIN dbo.Usuarios u   ON u.usuario_id   = pg.usuario_id;
+GO
+
+-- Préstamos por tipo: cantidad, monto total y promedio (GROUP BY + agregaciones)
+CREATE OR ALTER VIEW dbo.vw_ResumenTiposPrestamo
+AS
+SELECT
+    t.tipo_prestamo_id,
+    t.nombre                               AS tipo_prestamo,
+    COUNT(p.prestamo_id)                   AS cantidad,
+    ISNULL(SUM(p.monto), 0)                AS monto_total,
+    ISNULL(AVG(p.monto), 0)                AS monto_promedio
+FROM dbo.TiposPrestamo t
+LEFT JOIN dbo.Prestamos p ON p.tipo_prestamo_id = t.tipo_prestamo_id
+                         AND p.activo = 1 AND p.estado NOT IN ('SOLICITADO','RECHAZADO')
+GROUP BY t.tipo_prestamo_id, t.nombre;
+GO
+
+-- Historial completo de un cliente (por número de identidad)
+CREATE OR ALTER PROCEDURE dbo.sp_HistorialCliente
+    @identificacion VARCHAR(15)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT numero_prestamo, tipo_prestamo, monto, plazo_meses, cuota_mensual, estado_descripcion AS estado,
+           fecha_solicitud, fecha_desembolso, total_pagado, saldo_pendiente, cuotas_vencidas
+    FROM dbo.vw_PrestamosResumen
+    WHERE identificacion = @identificacion
+    ORDER BY fecha_solicitud DESC, prestamo_id DESC;
+END;
+GO
+
+
+/* ---------- Fecha de desembolso: libre, pero no antes de la solicitud ---------- */
+ALTER TABLE dbo.Prestamos DROP CONSTRAINT CK_Prestamos_Desembolso;
+ALTER TABLE dbo.Prestamos ADD CONSTRAINT CK_Prestamos_Desembolso CHECK (fecha_desembolso IS NULL OR (fecha_aprobacion IS NOT NULL AND fecha_desembolso >= fecha_solicitud));
+GO
+
+/* ---------- Corrección de registros con fecha "de mañana" ---------- */
+-- Solo solicitud y aprobación: nunca pueden ser futuras. El desembolso y los pagos SÍ pueden
+-- tener fecha futura, así que no se tocan (volver a ejecutar el script no altera esos datos).
+DECLARE @hoy DATE = dbo.fn_Hoy();
+
+UPDATE dbo.Prestamos
+SET fecha_solicitud  = CASE WHEN fecha_solicitud  > @hoy THEN @hoy ELSE fecha_solicitud  END,
+    fecha_aprobacion = CASE WHEN fecha_aprobacion > @hoy THEN @hoy ELSE fecha_aprobacion END
+WHERE fecha_solicitud > @hoy OR fecha_aprobacion > @hoy;
+GO
+
+-- Comprobación: las dos primeras columnas deben mostrar la fecha y hora de Honduras
+SELECT dbo.fn_Ahora() AS ahora_honduras, dbo.fn_Hoy() AS hoy_honduras, SYSDATETIME() AS hora_servidor_utc;

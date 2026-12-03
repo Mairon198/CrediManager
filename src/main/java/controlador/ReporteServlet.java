@@ -17,6 +17,7 @@ public class ReporteServlet extends HttpServlet{
             switch(accion){
                 case "cartera":pdf=service.generarCarteraPdf();nombre="reporte-cartera.pdf";break;
                 case "mora":pdf=service.generarMoraPdf();nombre="reporte-mora.pdf";break;
+                case "clientes":pdf=service.generarClientesConPrestamoPdf();nombre="reporte-clientes-con-prestamo.pdf";break;
                 case "recibo":int id=Integer.parseInt(req.getParameter("id"));pdf=service.generarReciboPdf(id);nombre="recibo-pago-"+id+".pdf";break;
                 default:resp.sendError(400,"Tipo de reporte no válido.");return;
             }

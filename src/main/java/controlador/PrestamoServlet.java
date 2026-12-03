@@ -9,6 +9,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -16,12 +17,15 @@ import modelo.Cliente;
 import modelo.Cuota;
 import modelo.Prestamo;
 import modelo.TipoPrestamo;
+import modelo.enums.EstadoCuota;
 import modelo.enums.EstadoPrestamo;
+import modelo.enums.Rol;
 import servicio.ClienteService;
 import servicio.PagoService;
 import servicio.PrestamoService;
 import servicio.TipoPrestamoService;
 import util.Formato;
+import util.Sesion;
 import util.Web;
 
 /**
@@ -132,7 +136,18 @@ public class PrestamoServlet extends HttpServlet {
             Optional<Prestamo> p = prestamoService.buscarPorId(id);
             if (p.isPresent()) {
                 request.setAttribute("prestamo", p.get());
-                request.setAttribute("cuotas", planGuardado(p.get()));
+                List<Cuota> cuotas = planGuardado(p.get());
+                // Días de atraso y mora al día de las cuotas vencidas, para mostrarlos en el plan
+                LocalDate hoy = LocalDate.now();
+                for (Cuota c : cuotas) {
+                    if (c.getEstado() != EstadoCuota.PAGADA && c.getFechaVencimiento() != null
+                            && c.getFechaVencimiento().isBefore(hoy)) {
+                        int dias = pagoService.calcularDiasAtraso(c.getFechaVencimiento(), hoy);
+                        c.setDiasAtraso(dias);
+                        c.setMoraAlDia(pagoService.calcularMora(c.getMontoCuota(), p.get().getPorcentajeMora(), dias));
+                    }
+                }
+                request.setAttribute("cuotas", cuotas);
             } else {
                 request.setAttribute("error", "No existe un préstamo con el id " + id + ".");
             }
@@ -172,6 +187,38 @@ public class PrestamoServlet extends HttpServlet {
                     prestamoService.rechazar(id, Web.param(request, "observaciones"));
                     mensaje(request, "Préstamo rechazado.", false);
                     break;
+                case "simular-atraso":
+                case "quitar-atraso": {
+                    // Solo para demostraciones: lo usa únicamente el administrador
+                    if (Sesion.actual(request) == null || Sesion.actual(request).getRol() != Rol.ADMIN) {
+                        response.sendError(HttpServletResponse.SC_FORBIDDEN, "Solo el administrador puede simular atrasos.");
+                        return;
+                    }
+                    int cuotaId = Formato.aEntero(request.getParameter("cuotaId"));
+                    try {
+                        Cuota c;
+                        if ("simular-atraso".equals(accion)) {
+                            int dias = Formato.aEntero(request.getParameter("dias"));
+                            c = prestamoService.simularAtraso(cuotaId, dias);
+                            mensaje(request, "Cuota #" + c.getNumeroCuota() + " puesta en mora con " + dias
+                                    + " día(s) de atraso (demostración).", false);
+                        } else {
+                            c = prestamoService.quitarAtraso(cuotaId);
+                            mensaje(request, "Cuota #" + c.getNumeroCuota() + " restablecida a su fecha de vencimiento original.", false);
+                        }
+                    } catch (CrediManagerException e) {
+                        mensaje(request, e.getMessage(), true);
+                    }
+                    response.sendRedirect(request.getContextPath() + "/prestamos?accion=plan-pagos&prestamoId=" + id);
+                    return;
+                }
+                case "eliminar": {
+                    String numero = prestamoService.obtenerPorId(id).getNumeroPrestamo();
+                    prestamoService.eliminarSolicitud(id);
+                    mensaje(request, "Solicitud " + numero + " eliminada.", false);
+                    response.sendRedirect(request.getContextPath() + "/prestamos?accion=listar");
+                    return;
+                }
                 case "desactivar":
                     prestamoService.desactivar(id);
                     mensaje(request, "Préstamo eliminado.", false);

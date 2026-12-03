@@ -51,7 +51,7 @@ public class ClienteServlet extends HttpServlet {
                     break;
                 }
                 case "desactivar":
-                    desactivar(request, response);
+                    cambiarEstado(request, response, "desactivar");
                     break;
                 default:
                     response.sendError(HttpServletResponse.SC_NOT_FOUND, "Acción no válida: " + accion);
@@ -72,6 +72,7 @@ public class ClienteServlet extends HttpServlet {
 
         List<Cliente> clientes = clienteService.buscarPaginado(filtro, pagina, TAMANO_PAGINA);
         request.setAttribute("clientes", clientes);
+        request.setAttribute("prestamosPorCliente", clienteService.contarPrestamosPorCliente());
         request.setAttribute("filtro", filtro);
         request.setAttribute("paginaActual", pagina);
         request.setAttribute("totalPaginas", totalPaginas);
@@ -87,15 +88,30 @@ public class ClienteServlet extends HttpServlet {
         request.getRequestDispatcher(FORM).forward(request, response);
     }
 
-    private void desactivar(HttpServletRequest request, HttpServletResponse response)
+    /** Desactivar, reactivar o eliminar un cliente desde la lista. */
+    private void cambiarEstado(HttpServletRequest request, HttpServletResponse response, String accion)
             throws IOException, PersistenciaException {
+        int id = Formato.aEntero(request.getParameter("id"));
         try {
-            clienteService.desactivar(Formato.aEntero(request.getParameter("id")));
-            request.getSession().setAttribute("mensajeClientes", "Cliente desactivado correctamente.");
+            String mensaje;
+            switch (accion) {
+                case "activar":
+                    clienteService.activar(id);
+                    mensaje = "Cliente activado nuevamente.";
+                    break;
+                case "eliminar":
+                    clienteService.eliminar(id);
+                    mensaje = "Cliente eliminado correctamente.";
+                    break;
+                default:
+                    clienteService.desactivar(id);
+                    mensaje = "Cliente desactivado correctamente.";
+            }
+            request.getSession().setAttribute("mensajeClientes", mensaje);
         } catch (PersistenciaException e) {
             throw e;
         } catch (CrediManagerException e) {
-            // Por ejemplo: tiene préstamos vigentes
+            // Por ejemplo: tiene préstamos vigentes o registrados
             request.getSession().setAttribute("errorClientes", e.getMessage());
         }
         response.sendRedirect(request.getContextPath() + "/clientes?accion=listar");
@@ -108,8 +124,8 @@ public class ClienteServlet extends HttpServlet {
         String accion = Web.param(request, "accion");
 
         try {
-            if ("desactivar".equals(accion)) {
-                desactivar(request, response);
+            if ("desactivar".equals(accion) || "activar".equals(accion) || "eliminar".equals(accion)) {
+                cambiarEstado(request, response, accion);
                 return;
             }
 

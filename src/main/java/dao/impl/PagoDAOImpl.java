@@ -42,7 +42,8 @@ public class PagoDAOImpl extends CrediDAOBase implements PagoDAO {
     }
 
     @Override
-    public Pago registrarPago(int prestamoId, int usuarioId, MetodoPago metodo, String referencia) throws PersistenciaException {
+    public Pago registrarPago(int prestamoId, int usuarioId, MetodoPago metodo, String referencia, LocalDate fechaPago)
+            throws PersistenciaException {
         int pagoId;
         try (Connection cn = obtenerConexion(); CallableStatement cs = llamada(cn, "sp_RegistrarPago", 7)) {
             cs.setInt(1, prestamoId);
@@ -50,7 +51,8 @@ public class PagoDAOImpl extends CrediDAOBase implements PagoDAO {
             cs.setString(3, metodo.name());
             String ref = vacioANull(referencia);
             if (ref == null) cs.setNull(4, Types.VARCHAR); else cs.setString(4, ref);
-            cs.setNull(5, Types.DATE);                       // fecha de pago = hoy
+            if (fechaPago == null) cs.setNull(5, Types.DATE);   // fecha de pago = hoy
+            else cs.setDate(5, java.sql.Date.valueOf(fechaPago));
             cs.registerOutParameter(6, Types.INTEGER);
             cs.registerOutParameter(7, Types.DECIMAL, 2);
             cs.execute();

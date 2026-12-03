@@ -4,6 +4,8 @@ import dao.UsuarioDAO;
 import excepciones.PersistenciaException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import modelo.Usuario;
@@ -15,8 +17,13 @@ public class UsuarioDAOImpl extends CrediDAOBase implements UsuarioDAO {
             + "iteraciones, intentos_fallidos, ultimo_acceso, activo, fecha_registro";
 
     private static final String AUDITAR =
-            "INSERT INTO dbo.Auditoria (tabla, operacion, registro_id, campo, valor_anterior, valor_nuevo) "
-            + "VALUES ('Usuarios', ?, ?, 'sesion', NULL, ?)";
+            "INSERT INTO dbo.Auditoria (tabla, operacion, registro_id, campo, valor_anterior, valor_nuevo, fecha) "
+            + "VALUES ('Usuarios', ?, ?, 'sesion', NULL, ?, ?)";
+
+    /** Hora de Honduras calculada en Java: no depende de la zona del servidor de Azure (UTC). */
+    private static LocalDateTime ahoraHonduras() {
+        return LocalDateTime.now(ZoneId.of("America/Tegucigalpa")).withNano(0);
+    }
 
     private Usuario mapear(ResultSet rs) throws SQLException {
         Usuario u = new Usuario();
@@ -83,7 +90,7 @@ public class UsuarioDAOImpl extends CrediDAOBase implements UsuarioDAO {
     public int registrarFallo(int usuarioId) throws PersistenciaException {
         return ejecutarEnTransaccion(cn -> {
             ejecutarUpdate(cn, "UPDATE dbo.Usuarios SET intentos_fallidos = intentos_fallidos + 1 WHERE usuario_id = ?", usuarioId);
-            ejecutarUpdate(cn, AUDITAR, "LOGIN_FAIL", usuarioId, "Contraseña incorrecta");
+            ejecutarUpdate(cn, AUDITAR, "LOGIN_FAIL", usuarioId, "Contraseña incorrecta", ahoraHonduras());
             return consultarUno(cn, "SELECT intentos_fallidos FROM dbo.Usuarios WHERE usuario_id = ?",
                     rs -> rs.getInt(1), usuarioId).orElse(0);
         });
@@ -92,15 +99,16 @@ public class UsuarioDAOImpl extends CrediDAOBase implements UsuarioDAO {
     @Override
     public void registrarAcceso(int usuarioId, String nombreUsuario) throws PersistenciaException {
         ejecutarEnTransaccion(cn -> {
-            ejecutarUpdate(cn, "UPDATE dbo.Usuarios SET intentos_fallidos = 0, ultimo_acceso = SYSDATETIME() "
-                    + "WHERE usuario_id = ?", usuarioId);
-            ejecutarUpdate(cn, AUDITAR, "LOGIN", usuarioId, "Inicio de sesión de " + nombreUsuario);
+            LocalDateTime ahora = ahoraHonduras();
+            ejecutarUpdate(cn, "UPDATE dbo.Usuarios SET intentos_fallidos = 0, ultimo_acceso = ? "
+                    + "WHERE usuario_id = ?", ahora, usuarioId);
+            ejecutarUpdate(cn, AUDITAR, "LOGIN", usuarioId, "Inicio de sesión de " + nombreUsuario, ahora);
         });
     }
 
     @Override
     public void registrarSalida(int usuarioId, String nombreUsuario) throws PersistenciaException {
-        ejecutarUpdate(AUDITAR, "LOGOUT", usuarioId, "Cierre de sesión de " + nombreUsuario);
+        ejecutarUpdate(AUDITAR, "LOGOUT", usuarioId, "Cierre de sesión de " + nombreUsuario, ahoraHonduras());
     }
 
     @Override
@@ -108,7 +116,7 @@ public class UsuarioDAOImpl extends CrediDAOBase implements UsuarioDAO {
         return ejecutarEnTransaccion(cn -> {
             int filas = ejecutarUpdate(cn, "UPDATE dbo.Usuarios SET sal = ?, hash_contrasena = ?, iteraciones = ?, "
                     + "intentos_fallidos = 0 WHERE usuario_id = ?", sal, huella, iteraciones, usuarioId);
-            ejecutarUpdate(cn, AUDITAR, "CLAVE", usuarioId, "Cambio de contraseña");
+            ejecutarUpdate(cn, AUDITAR, "CLAVE", usuarioId, "Cambio de contraseña", ahoraHonduras());
             return filas > 0;
         });
     }

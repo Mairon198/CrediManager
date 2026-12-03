@@ -53,6 +53,12 @@ public interface PrestamoDAO {
      */
     int[] actualizarMora() throws PersistenciaException;
 
+    /**
+     * Borra definitivamente una solicitud (estado SOLICITADO) junto con sus garantías y fiadores.
+     * @return false si el préstamo no existe o ya no está en estado SOLICITADO
+     */
+    boolean eliminarSolicitud(int prestamoId) throws PersistenciaException;
+
     /** Cuota mensual con la misma fórmula de la BD (fn_CalcularCuota), para el simulador. */
     BigDecimal calcularCuota(BigDecimal monto, BigDecimal tasaAnual, int plazoMeses) throws PersistenciaException;
 }

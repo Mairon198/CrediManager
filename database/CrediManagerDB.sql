@@ -13,7 +13,7 @@
    así que el script se puede ejecutar varias veces durante el desarrollo.
    ---------------------------------------------------------------------
    Contenido:
-     0. Limpieza
+     0. Limpieza y funciones de fecha/hora de Honduras
      1. Catálogos (estados del préstamo y transiciones permitidas)
      2. Usuarios del sistema (inicio de sesión)
      3. Clientes
@@ -63,6 +63,32 @@ DROP TABLE IF EXISTS dbo.Clientes;
 DROP TABLE IF EXISTS dbo.Usuarios;
 DROP TABLE IF EXISTS dbo.TransicionesEstadoPrestamo;
 DROP TABLE IF EXISTS dbo.EstadosPrestamo;
+-- Después de las tablas, porque sus valores por defecto usan dbo.fn_Ahora()
+DROP FUNCTION IF EXISTS dbo.fn_Hoy;
+DROP FUNCTION IF EXISTS dbo.fn_Ahora;
+GO
+
+
+/* =====================================================================
+   FECHA Y HORA DE HONDURAS
+   ---------------------------------------------------------------------
+   Azure SQL trabaja en UTC (6 horas adelante de Honduras). Con la hora
+   del servidor, desde las 6:00 p.m. la base creería que ya es el día
+   siguiente y rechazaría desembolsos, pagos y aprobaciones de "hoy".
+   Por eso todo el script usa dbo.fn_Ahora() y dbo.fn_Hoy().
+   'Central America Standard Time' = UTC-6, sin horario de verano.
+   ===================================================================== */
+IF OBJECT_ID('dbo.fn_Ahora', 'FN') IS NULL
+    EXEC('CREATE FUNCTION dbo.fn_Ahora() RETURNS DATETIME2(0) AS
+          BEGIN
+              RETURN CAST(SYSDATETIMEOFFSET() AT TIME ZONE ''Central America Standard Time'' AS DATETIME2(0));
+          END');
+GO
+
+CREATE OR ALTER FUNCTION dbo.fn_Hoy() RETURNS DATE AS
+BEGIN
+    RETURN CAST(dbo.fn_Ahora() AS DATE);
+END;
 GO
 
 
@@ -109,7 +135,7 @@ CREATE TABLE dbo.Usuarios (
     intentos_fallidos  INT           NOT NULL CONSTRAINT DF_Usuarios_Intentos DEFAULT 0,
     ultimo_acceso      DATETIME2(0)  NULL,
     activo             BIT           NOT NULL CONSTRAINT DF_Usuarios_Activo DEFAULT 1,
-    fecha_registro     DATETIME2(0)  NOT NULL CONSTRAINT DF_Usuarios_Fecha DEFAULT SYSDATETIME(),
+    fecha_registro     DATETIME2(0)  NOT NULL CONSTRAINT DF_Usuarios_Fecha DEFAULT dbo.fn_Ahora(),
     CONSTRAINT CK_Usuarios_Rol      CHECK (rol IN ('ADMIN','ASESOR','CAJERO')),
     CONSTRAINT CK_Usuarios_Intentos CHECK (intentos_fallidos >= 0),
     CONSTRAINT CK_Usuarios_Iter     CHECK (iteraciones >= 10000)
@@ -131,7 +157,7 @@ CREATE TABLE dbo.Clientes (
     ocupacion        VARCHAR(100)  NULL,
     ingreso_mensual  DECIMAL(12,2) NOT NULL CONSTRAINT DF_Clientes_Ingreso DEFAULT 0,
     activo           BIT           NOT NULL CONSTRAINT DF_Clientes_Activo  DEFAULT 1,
-    fecha_registro   DATETIME2(0)  NOT NULL CONSTRAINT DF_Clientes_Fecha   DEFAULT SYSDATETIME(),
+    fecha_registro   DATETIME2(0)  NOT NULL CONSTRAINT DF_Clientes_Fecha   DEFAULT dbo.fn_Ahora(),
     CONSTRAINT CK_Clientes_Identificacion CHECK (identificacion LIKE '[0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9]'),
     CONSTRAINT CK_Clientes_Nombre   CHECK (LEN(LTRIM(nombre)) > 0 AND LEN(LTRIM(apellido)) > 0),
     CONSTRAINT CK_Clientes_Correo   CHECK (correo IS NULL OR correo = '' OR correo LIKE '%_@_%._%'),
@@ -158,7 +184,7 @@ CREATE TABLE dbo.TiposPrestamo (
     porcentaje_mora     DECIMAL(5,2)  NOT NULL CONSTRAINT DF_TiposPrestamo_Mora     DEFAULT 5,
     requiere_garantia   BIT           NOT NULL CONSTRAINT DF_TiposPrestamo_Garantia DEFAULT 0,
     activo              BIT           NOT NULL CONSTRAINT DF_TiposPrestamo_Activo   DEFAULT 1,
-    fecha_registro      DATETIME2(0)  NOT NULL CONSTRAINT DF_TiposPrestamo_Fecha    DEFAULT SYSDATETIME(),
+    fecha_registro      DATETIME2(0)  NOT NULL CONSTRAINT DF_TiposPrestamo_Fecha    DEFAULT dbo.fn_Ahora(),
     CONSTRAINT CK_TiposPrestamo_Tasa   CHECK (tasa_interes_anual BETWEEN 0 AND 100),
     CONSTRAINT CK_TiposPrestamo_Montos CHECK (monto_minimo > 0 AND monto_maximo >= monto_minimo),
     CONSTRAINT CK_TiposPrestamo_Plazos CHECK (plazo_minimo_meses > 0 AND plazo_maximo_meses >= plazo_minimo_meses),
@@ -188,19 +214,19 @@ CREATE TABLE dbo.Prestamos (
     destino             VARCHAR(200)  NULL,                 -- para qué se usará el dinero
     estado              VARCHAR(20)   NOT NULL CONSTRAINT DF_Prestamos_Estado DEFAULT 'SOLICITADO'
                                       CONSTRAINT FK_Prestamos_Estado REFERENCES dbo.EstadosPrestamo(codigo),
-    fecha_solicitud     DATE          NOT NULL CONSTRAINT DF_Prestamos_FechaSol DEFAULT CAST(SYSDATETIME() AS DATE),
+    fecha_solicitud     DATE          NOT NULL CONSTRAINT DF_Prestamos_FechaSol DEFAULT CAST(dbo.fn_Ahora() AS DATE),
     fecha_aprobacion    DATE          NULL,
     fecha_desembolso    DATE          NULL,
     observaciones       VARCHAR(300)  NULL,
     activo              BIT           NOT NULL CONSTRAINT DF_Prestamos_Activo DEFAULT 1,
-    fecha_registro      DATETIME2(0)  NOT NULL CONSTRAINT DF_Prestamos_Fecha  DEFAULT SYSDATETIME(),
+    fecha_registro      DATETIME2(0)  NOT NULL CONSTRAINT DF_Prestamos_Fecha  DEFAULT dbo.fn_Ahora(),
     CONSTRAINT UQ_Prestamos_Numero      UNIQUE (numero_prestamo),
     CONSTRAINT CK_Prestamos_Monto       CHECK (monto > 0),
     CONSTRAINT CK_Prestamos_Plazo       CHECK (plazo_meses > 0),
     CONSTRAINT CK_Prestamos_Tasa        CHECK (tasa_interes_anual BETWEEN 0 AND 100),
     CONSTRAINT CK_Prestamos_Cuota       CHECK (cuota_mensual IS NULL OR cuota_mensual > 0),
     CONSTRAINT CK_Prestamos_Aprobacion  CHECK (fecha_aprobacion IS NULL OR fecha_aprobacion >= fecha_solicitud),
-    CONSTRAINT CK_Prestamos_Desembolso  CHECK (fecha_desembolso IS NULL OR (fecha_aprobacion IS NOT NULL AND fecha_desembolso >= fecha_aprobacion))
+    CONSTRAINT CK_Prestamos_Desembolso  CHECK (fecha_desembolso IS NULL OR (fecha_aprobacion IS NOT NULL AND fecha_desembolso >= fecha_solicitud))   -- puede ser futura
 );
 GO
 CREATE INDEX IX_Prestamos_Cliente ON dbo.Prestamos(cliente_id);
@@ -214,7 +240,7 @@ CREATE TABLE dbo.Garantias (
     descripcion     VARCHAR(300)  NOT NULL,
     valor_estimado  DECIMAL(12,2) NOT NULL,
     activo          BIT           NOT NULL CONSTRAINT DF_Garantias_Activo DEFAULT 1,
-    fecha_registro  DATETIME2(0)  NOT NULL CONSTRAINT DF_Garantias_Fecha  DEFAULT SYSDATETIME(),
+    fecha_registro  DATETIME2(0)  NOT NULL CONSTRAINT DF_Garantias_Fecha  DEFAULT dbo.fn_Ahora(),
     CONSTRAINT CK_Garantias_Tipo  CHECK (tipo IN ('HIPOTECARIA','PRENDARIA','DOCUMENTARIA','OTRA')),
     CONSTRAINT CK_Garantias_Valor CHECK (valor_estimado > 0)
 );
@@ -233,7 +259,7 @@ CREATE TABLE dbo.Fiadores (
     parentesco       VARCHAR(40)   NULL,
     ingreso_mensual  DECIMAL(12,2) NOT NULL CONSTRAINT DF_Fiadores_Ingreso DEFAULT 0,
     activo           BIT           NOT NULL CONSTRAINT DF_Fiadores_Activo  DEFAULT 1,
-    fecha_registro   DATETIME2(0)  NOT NULL CONSTRAINT DF_Fiadores_Fecha   DEFAULT SYSDATETIME(),
+    fecha_registro   DATETIME2(0)  NOT NULL CONSTRAINT DF_Fiadores_Fecha   DEFAULT dbo.fn_Ahora(),
     CONSTRAINT UQ_Fiadores_Prestamo_Identificacion UNIQUE (prestamo_id, identificacion),   -- el mismo fiador no se repite en un préstamo
     CONSTRAINT CK_Fiadores_Identificacion CHECK (identificacion LIKE '[0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9]'),
     CONSTRAINT CK_Fiadores_Ingreso CHECK (ingreso_mensual >= 0)
@@ -277,7 +303,7 @@ CREATE TABLE dbo.Pagos (
     prestamo_id   INT           NOT NULL,
     cuota_id      INT           NOT NULL,
     usuario_id    INT           NOT NULL CONSTRAINT FK_Pagos_Usuarios REFERENCES dbo.Usuarios(usuario_id),   -- cajero
-    fecha_pago    DATETIME2(0)  NOT NULL CONSTRAINT DF_Pagos_Fecha DEFAULT SYSDATETIME(),
+    fecha_pago    DATETIME2(0)  NOT NULL CONSTRAINT DF_Pagos_Fecha DEFAULT dbo.fn_Ahora(),
     monto_cuota   DECIMAL(12,2) NOT NULL,
     mora          DECIMAL(12,2) NOT NULL CONSTRAINT DF_Pagos_Mora  DEFAULT 0,
     total         AS (monto_cuota + mora) PERSISTED,
@@ -310,7 +336,7 @@ CREATE TABLE dbo.Auditoria (
     valor_anterior  VARCHAR(200)  NULL,
     valor_nuevo     VARCHAR(200)  NULL,
     usuario         VARCHAR(60)   NOT NULL CONSTRAINT DF_Auditoria_Usuario DEFAULT SUSER_SNAME(),
-    fecha           DATETIME2(0)  NOT NULL CONSTRAINT DF_Auditoria_Fecha   DEFAULT SYSDATETIME()
+    fecha           DATETIME2(0)  NOT NULL CONSTRAINT DF_Auditoria_Fecha   DEFAULT dbo.fn_Ahora()
 );
 GO
 
@@ -486,7 +512,7 @@ BEGIN
     DECLARE @tasa DECIMAL(5,2), @mora DECIMAL(5,2), @min DECIMAL(12,2), @max DECIMAL(12,2),
             @pmin INT, @pmax INT, @tipo_activo BIT;
 
-    SET @fecha_solicitud = ISNULL(@fecha_solicitud, CAST(SYSDATETIME() AS DATE));
+    SET @fecha_solicitud = ISNULL(@fecha_solicitud, dbo.fn_Hoy());
 
     IF NOT EXISTS (SELECT 1 FROM dbo.Clientes WHERE cliente_id = @cliente_id AND activo = 1)
         THROW 50001, 'El cliente no existe o está inactivo.', 1;
@@ -509,7 +535,7 @@ BEGIN
         SET @msg = CONCAT('El plazo debe estar entre ', @pmin, ' y ', @pmax, ' meses para este tipo de préstamo.');
         THROW 50005, @msg, 1;
     END
-    IF @fecha_solicitud > CAST(SYSDATETIME() AS DATE)
+    IF @fecha_solicitud > dbo.fn_Hoy()
         THROW 50006, 'La fecha de solicitud no puede ser futura.', 1;
 
     INSERT INTO dbo.Prestamos (cliente_id, tipo_prestamo_id, usuario_id, monto, plazo_meses,
@@ -587,7 +613,7 @@ BEGIN
     DECLARE @min DECIMAL(12,2), @max DECIMAL(12,2), @pmin INT, @pmax INT, @requiere BIT;
     DECLARE @ingreso DECIMAL(12,2), @cliente_activo BIT;
 
-    SET @fecha_aprobacion = ISNULL(@fecha_aprobacion, CAST(SYSDATETIME() AS DATE));
+    SET @fecha_aprobacion = ISNULL(@fecha_aprobacion, dbo.fn_Hoy());
 
     BEGIN TRY
         BEGIN TRANSACTION;
@@ -601,7 +627,7 @@ BEGIN
             THROW 50020, 'El préstamo no existe o está inactivo.', 1;
         IF @estado <> 'SOLICITADO'
             THROW 50021, 'Solo se puede aprobar un préstamo en estado SOLICITADO.', 1;
-        IF @fecha_aprobacion < @fecha_sol OR @fecha_aprobacion > CAST(SYSDATETIME() AS DATE)
+        IF @fecha_aprobacion < @fecha_sol OR @fecha_aprobacion > dbo.fn_Hoy()
             THROW 50022, 'La fecha de aprobación no puede ser anterior a la solicitud ni futura.', 1;
 
         SELECT @min = monto_minimo, @max = monto_maximo, @pmin = plazo_minimo_meses,
@@ -661,7 +687,7 @@ BEGIN
             @cuota DECIMAL(12,2), @fecha_apr DATE;
     DECLARE @i DECIMAL(18,10), @saldo DECIMAL(12,2), @interes DECIMAL(12,2), @capital DECIMAL(12,2), @n INT;
 
-    SET @fecha_desembolso = ISNULL(@fecha_desembolso, CAST(SYSDATETIME() AS DATE));
+    SET @fecha_desembolso = ISNULL(@fecha_desembolso, dbo.fn_Hoy());
 
     BEGIN TRY
         BEGIN TRANSACTION;
@@ -675,8 +701,9 @@ BEGIN
             THROW 50020, 'El préstamo no existe o está inactivo.', 1;
         IF @estado <> 'APROBADO'
             THROW 50033, 'Solo se puede desembolsar un préstamo en estado APROBADO.', 1;
-        IF @fecha_desembolso < @fecha_apr OR @fecha_desembolso > CAST(SYSDATETIME() AS DATE)
-            THROW 50034, 'La fecha de desembolso no puede ser anterior a la aprobación ni futura.', 1;
+        -- Fecha de desembolso libre (puede ser futura); solo no puede ser anterior a la solicitud
+        IF @fecha_desembolso < (SELECT fecha_solicitud FROM dbo.Prestamos WHERE prestamo_id = @prestamo_id)
+            THROW 50034, 'La fecha de desembolso no puede ser anterior a la fecha de solicitud.', 1;
         IF EXISTS (SELECT 1 FROM dbo.Cuotas WHERE prestamo_id = @prestamo_id)
             THROW 50035, 'El préstamo ya tiene un plan de pagos.', 1;
 
@@ -730,23 +757,23 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    DECLARE @hoy DATE = CAST(SYSDATETIME() AS DATE);
-    DECLARE @estado VARCHAR(20), @porcentaje_mora DECIMAL(5,2), @fecha_des DATE;
+    DECLARE @hoy DATE = dbo.fn_Hoy();
+    DECLARE @estado VARCHAR(20), @porcentaje_mora DECIMAL(5,2), @fecha_sol DATE;
     DECLARE @cuota_id INT, @vencimiento DATE, @monto DECIMAL(12,2), @dias INT, @mora DECIMAL(12,2);
 
     SET @fecha_pago = ISNULL(@fecha_pago, @hoy);
 
     IF @metodo IS NULL OR @metodo NOT IN ('EFECTIVO','TARJETA','TRANSFERENCIA')
         THROW 50040, 'Método de pago no válido.', 1;
-    IF @fecha_pago > @hoy
-        THROW 50041, 'La fecha de pago no puede ser futura.', 1;
+    -- La fecha de pago es libre (permite registrar pagos atrasados y probar la mora);
+    -- solo se valida más abajo que no sea anterior a la solicitud del préstamo.
     IF NOT EXISTS (SELECT 1 FROM dbo.Usuarios WHERE usuario_id = @usuario_id AND activo = 1)
         THROW 50002, 'El usuario que registra el pago no existe o está inactivo.', 1;
 
     BEGIN TRY
         BEGIN TRANSACTION;
 
-        SELECT @estado = estado, @porcentaje_mora = porcentaje_mora, @fecha_des = fecha_desembolso
+        SELECT @estado = estado, @porcentaje_mora = porcentaje_mora, @fecha_sol = fecha_solicitud
         FROM dbo.Prestamos WITH (UPDLOCK, HOLDLOCK)
         WHERE prestamo_id = @prestamo_id AND activo = 1;
 
@@ -754,8 +781,9 @@ BEGIN
             THROW 50020, 'El préstamo no existe o está inactivo.', 1;
         IF @estado NOT IN ('ACTIVO','EN_MORA')
             THROW 50042, 'Solo se pueden registrar pagos de préstamos ACTIVOS o EN MORA.', 1;
-        IF @fecha_pago < @fecha_des
-            THROW 50043, 'La fecha de pago no puede ser anterior al desembolso.', 1;
+        -- Se permite el pago adelantado (antes de la fecha de desembolso); solo no antes de la solicitud
+        IF @fecha_pago < @fecha_sol
+            THROW 50043, 'La fecha de pago no puede ser anterior a la fecha de solicitud del préstamo.', 1;
 
         SELECT TOP (1) @cuota_id = cuota_id, @vencimiento = fecha_vencimiento, @monto = monto_cuota
         FROM dbo.Cuotas WITH (UPDLOCK, HOLDLOCK)
@@ -770,7 +798,7 @@ BEGIN
 
         INSERT INTO dbo.Pagos (prestamo_id, cuota_id, usuario_id, fecha_pago, monto_cuota, mora, dias_atraso, metodo, referencia)
         VALUES (@prestamo_id, @cuota_id, @usuario_id,
-                CASE WHEN @fecha_pago = @hoy THEN SYSDATETIME() ELSE CAST(@fecha_pago AS DATETIME2(0)) END,
+                CASE WHEN @fecha_pago = @hoy THEN dbo.fn_Ahora() ELSE CAST(@fecha_pago AS DATETIME2(0)) END,
                 @monto, @mora, @dias, @metodo, NULLIF(LTRIM(RTRIM(@referencia)), ''));
 
         SET @pago_id = SCOPE_IDENTITY();
@@ -810,7 +838,7 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-    SET @fecha = ISNULL(@fecha, CAST(SYSDATETIME() AS DATE));
+    SET @fecha = ISNULL(@fecha, dbo.fn_Hoy());
 
     BEGIN TRY
         BEGIN TRANSACTION;
@@ -908,9 +936,9 @@ SELECT
 FROM dbo.Cuotas cu
 INNER JOIN dbo.Prestamos p ON p.prestamo_id = cu.prestamo_id
 INNER JOIN dbo.Clientes cl ON cl.cliente_id = p.cliente_id
-CROSS APPLY (SELECT DATEDIFF(DAY, cu.fecha_vencimiento, CAST(SYSDATETIME() AS DATE)) AS dias_atraso) a
+CROSS APPLY (SELECT DATEDIFF(DAY, cu.fecha_vencimiento, dbo.fn_Hoy()) AS dias_atraso) a
 WHERE cu.estado <> 'PAGADA'
-  AND cu.fecha_vencimiento < CAST(SYSDATETIME() AS DATE)
+  AND cu.fecha_vencimiento < dbo.fn_Hoy()
   AND p.activo = 1;
 GO
 

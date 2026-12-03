@@ -1,0 +1,18 @@
+# Normalizacion de archivos para el repositorio CrediManager
+# Los archivos de texto se dejan como estan para no alterar el historial;
+# solo se marcan como binarios los archivos que Git nunca debe modificar.
+
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.ico   binary
+*.pdf   binary
+*.jar   binary
+*.war   binary
+*.woff  binary
+*.woff2 binary
+*.ttf   binary
+
+# Scripts de shell siempre con LF para que funcionen en Linux
+*.sh    text eol=lf

@@ -194,4 +194,20 @@ public class PrestamoDAOImpl extends CrediDAOBase implements PrestamoDAO {
         return consultarUno("SELECT dbo.fn_CalcularCuota(?, ?, ?)", rs -> rs.getBigDecimal(1), monto, tasaAnual, plazoMeses)
                 .orElse(null);
     }
+
+    @Override
+    public boolean eliminarSolicitud(int prestamoId) throws PersistenciaException {
+        // Todo en una transacción: si el préstamo ya no es una solicitud no se borra nada
+        return ejecutarEnTransaccion(cn -> {
+            String condicion = "EXISTS (SELECT 1 FROM dbo.Prestamos WITH (UPDLOCK, HOLDLOCK) "
+                             + "WHERE prestamo_id = ? AND estado = 'SOLICITADO')";
+            if (!consultarUno(cn, "SELECT CASE WHEN " + condicion + " THEN 1 ELSE 0 END", rs -> rs.getInt(1), prestamoId)
+                    .map(v -> v == 1).orElse(false)) {
+                return false;
+            }
+            ejecutarUpdate(cn, "DELETE FROM dbo.Fiadores WHERE prestamo_id = ?", prestamoId);
+            ejecutarUpdate(cn, "DELETE FROM dbo.Garantias WHERE prestamo_id = ?", prestamoId);
+            return ejecutarUpdate(cn, "DELETE FROM dbo.Prestamos WHERE prestamo_id = ? AND estado = 'SOLICITADO'", prestamoId) > 0;
+        });
+    }
 }

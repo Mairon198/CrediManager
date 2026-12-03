@@ -28,6 +28,5 @@ Thumbs.db
 desktop.ini
 .DS_Store
 
-# Los manuales se entregan por aparte
-docs/*.docx
+# Archivos temporales de Word
 docs/~$*

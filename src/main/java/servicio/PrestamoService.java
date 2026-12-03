@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Optional;
 import modelo.Cliente;
 import modelo.Cuota;
+import modelo.enums.EstadoCuota;
 import modelo.Prestamo;
 import modelo.TipoPrestamo;
 import modelo.enums.EstadoPrestamo;
@@ -281,13 +282,12 @@ public class PrestamoService {
                     + prestamo.getEstado().getDescripcion() + ").");
         }
 
+        // La fecha de desembolso es libre (puede ser futura); solo no puede ser anterior a la solicitud.
+        // Sin fecha se usa la de hoy. Las cuotas vencen cada mes contando desde esa fecha.
         LocalDate fecha = fechaDesembolso == null ? LocalDate.now() : fechaDesembolso;
-        if (fecha.isAfter(LocalDate.now())) {
-            throw new ValidacionException("La fecha de desembolso no puede ser futura.");
-        }
-        if (prestamo.getFechaAprobacion() != null && fecha.isBefore(prestamo.getFechaAprobacion())) {
-            throw new ValidacionException("La fecha de desembolso no puede ser anterior a la fecha de aprobación ("
-                    + Formato.fecha(prestamo.getFechaAprobacion()) + ").");
+        if (prestamo.getFechaSolicitud() != null && fecha.isBefore(prestamo.getFechaSolicitud())) {
+            throw new ValidacionException("La fecha de desembolso no puede ser anterior a la fecha de solicitud ("
+                    + Formato.fecha(prestamo.getFechaSolicitud()) + "). Puede ser el mismo día o posterior.");
         }
         prestamoDAO.desembolsar(prestamoId, fecha);
     }
@@ -368,6 +368,49 @@ public class PrestamoService {
      * Borrado lógico de un préstamo. Solo se permite mientras no tiene dinero
      * entregado ni cuotas: estados SOLICITADO o RECHAZADO.
      */
+    /**
+     * DEMOSTRACIÓN: simula que una cuota tiene {@code diasAtraso} días de atraso (mueve su vencimiento
+     * a hoy − días), para mostrar la mora, el préstamo en mora y los saldos pendientes.
+     * @return la cuota, para volver al plan de pagos de su préstamo
+     */
+    public Cuota simularAtraso(int cuotaId, int diasAtraso) throws CrediManagerException {
+        if (diasAtraso < 1 || diasAtraso > 365) {
+            throw new ValidacionException("Los días de atraso deben estar entre 1 y 365.");
+        }
+        Cuota c = cuotaDAO.buscarPorId(cuotaId)
+                .orElseThrow(() -> new ReglaNegocioException("La cuota indicada no existe."));
+        if (c.getEstado() == EstadoCuota.PAGADA) {
+            throw new ReglaNegocioException("La cuota #" + c.getNumeroCuota() + " ya está pagada; no se puede poner en mora.");
+        }
+        if (!obtenerPorId(c.getPrestamoId()).getEstado().estaVigente()) {
+            throw new ReglaNegocioException("Solo se puede simular atraso en préstamos activos o en mora.");
+        }
+        cuotaDAO.simularAtraso(cuotaId, LocalDate.now().minusDays(diasAtraso));
+        return c;
+    }
+
+    /** Devuelve una cuota con atraso simulado a su fecha de vencimiento original. */
+    public Cuota quitarAtraso(int cuotaId) throws CrediManagerException {
+        Cuota c = cuotaDAO.buscarPorId(cuotaId)
+                .orElseThrow(() -> new ReglaNegocioException("La cuota indicada no existe."));
+        if (c.getEstado() == EstadoCuota.PAGADA || !cuotaDAO.quitarAtraso(cuotaId, LocalDate.now())) {
+            throw new ReglaNegocioException("No se pudo restablecer la cuota #" + c.getNumeroCuota() + " (ya está pagada).");
+        }
+        return c;
+    }
+
+    /**
+     * Elimina definitivamente una solicitud de préstamo (estado SOLICITADO) con sus garantías y fiadores.
+     * Los préstamos aprobados, desembolsados, cancelados o rechazados no se pueden eliminar.
+     */
+    public void eliminarSolicitud(int prestamoId) throws CrediManagerException {
+        Prestamo prestamo = obtenerPorId(prestamoId);
+        if (prestamo.getEstado() != EstadoPrestamo.SOLICITADO || !prestamoDAO.eliminarSolicitud(prestamoId)) {
+            throw new ReglaNegocioException("Solo se pueden eliminar préstamos en estado Solicitado (estado actual de "
+                    + prestamo.getNumeroPrestamo() + ": " + prestamo.getEstado().getDescripcion() + ").");
+        }
+    }
+
     public boolean desactivar(int prestamoId) throws CrediManagerException {
         Prestamo prestamo = obtenerPorId(prestamoId);
         if (prestamo.getEstado() != EstadoPrestamo.SOLICITADO && prestamo.getEstado() != EstadoPrestamo.RECHAZADO) {

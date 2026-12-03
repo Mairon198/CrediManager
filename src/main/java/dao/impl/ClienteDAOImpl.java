@@ -7,7 +7,9 @@ import util.Validador;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 public class ClienteDAOImpl extends CrediDAOBase implements ClienteDAO {
@@ -125,6 +127,36 @@ public class ClienteDAOImpl extends CrediDAOBase implements ClienteDAO {
     }
 
     @Override
+    public boolean activar(Integer id) throws PersistenciaException {
+        String sql = "UPDATE dbo.Clientes SET activo = 1 WHERE cliente_id = ?";
+        return ejecutarUpdate(sql, id) > 0;
+    }
+
+    @Override
+    public boolean eliminar(Integer id) throws PersistenciaException {
+        // La condición NOT EXISTS evita borrar si se registró un préstamo justo antes
+        String sql = "DELETE FROM dbo.Clientes WHERE cliente_id = ? "
+                   + "AND NOT EXISTS (SELECT 1 FROM dbo.Prestamos WHERE cliente_id = ?)";
+        return ejecutarUpdate(sql, id, id) > 0;
+    }
+
+    @Override
+    public int contarPrestamos(int clienteId) throws PersistenciaException {
+        String sql = "SELECT COUNT(*) FROM dbo.Prestamos WHERE cliente_id = ?";
+        return consultarUno(sql, rs -> rs.getInt(1), clienteId).orElse(0);
+    }
+
+    @Override
+    public Map<Integer, Integer> contarPrestamosPorCliente() throws PersistenciaException {
+        String sql = "SELECT cliente_id, COUNT(*) AS cantidad FROM dbo.Prestamos GROUP BY cliente_id";
+        Map<Integer, Integer> conteo = new HashMap<>();
+        for (int[] fila : consultarLista(sql, rs -> new int[]{rs.getInt("cliente_id"), rs.getInt("cantidad")})) {
+            conteo.put(fila[0], fila[1]);
+        }
+        return conteo;
+    }
+
+    @Override
     public boolean existeIdentidad(String identidad, Integer excluirId) throws PersistenciaException {
         identidad = Validador.normalizarIdentidad(identidad);
         String sql = (excluirId != null && excluirId > 0)
@@ -152,4 +184,4 @@ public class ClienteDAOImpl extends CrediDAOBase implements ClienteDAO {
     private static String like(String filtro) {
         return "%" + (filtro == null ? "" : filtro.trim()) + "%";
     }
-}
+}

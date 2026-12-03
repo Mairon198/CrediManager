@@ -110,8 +110,16 @@ public class PagoService {
         return calcularMora(cuota.getMontoCuota(), porcentajeMoraMensual, dias);
     }
 
-    /** Obtiene la siguiente cuota pendiente con días de atraso, mora y total al día. */
+    /** Obtiene la siguiente cuota pendiente con días de atraso, mora y total al día de hoy. */
     public LiquidacionCuota prepararCobro(int prestamoId) throws CrediManagerException {
+        return prepararCobro(prestamoId, null);
+    }
+
+    /**
+     * Obtiene la siguiente cuota pendiente con días de atraso, mora y total calculados
+     * para la fecha de pago indicada (null = hoy).
+     */
+    public LiquidacionCuota prepararCobro(int prestamoId, LocalDate fechaPago) throws CrediManagerException {
         Validador.positivo(prestamoId, "ID del préstamo");
         Prestamo prestamo = prestamoDAO.buscarPorId(prestamoId)
                 .orElseThrow(() -> new ReglaNegocioException("El préstamo indicado no existe."));
@@ -124,7 +132,8 @@ public class PagoService {
         Cuota siguiente = cuotaDAO.siguientePendiente(prestamoId)
                 .orElseThrow(() -> new ReglaNegocioException("El préstamo no tiene cuotas pendientes por cobrar."));
 
-        LocalDate hoy = LocalDate.now();
+        LocalDate hoy = fechaPago == null ? LocalDate.now() : fechaPago;
+        validarFechaPago(prestamo, hoy);
         int dias = calcularDiasAtraso(siguiente.getFechaVencimiento(), hoy);
         BigDecimal mora = pagoDAO.calcularMora(prestamoId, hoy);
         if (mora == null) {
@@ -153,6 +162,16 @@ public class PagoService {
      */
     public Pago registrarPago(int prestamoId, int usuarioId, MetodoPago metodo, String referencia)
             throws CrediManagerException {
+        return registrarPago(prestamoId, usuarioId, metodo, referencia, null);
+    }
+
+    /**
+     * Igual que {@link #registrarPago(int, int, MetodoPago, String)} pero en la fecha indicada (null = hoy).
+     * La fecha es libre (sirve para registrar pagos atrasados o probar la mora); solo no puede ser
+     * anterior a la solicitud del préstamo.
+     */
+    public Pago registrarPago(int prestamoId, int usuarioId, MetodoPago metodo, String referencia, LocalDate fechaPago)
+            throws CrediManagerException {
         Validador.positivo(prestamoId, "ID del préstamo");
         Validador.positivo(usuarioId, "Cajero");
         if (metodo == null) {
@@ -165,8 +184,16 @@ public class PagoService {
             throw new ReglaNegocioException("Solo se pueden registrar pagos en préstamos ACTIVOS o EN MORA.");
         }
 
+        validarFechaPago(prestamo, fechaPago == null ? LocalDate.now() : fechaPago);
         String refLimpia = (referencia == null || referencia.isBlank()) ? null : referencia.trim();
-        return pagoDAO.registrarPago(prestamoId, usuarioId, metodo, refLimpia);
+        return pagoDAO.registrarPago(prestamoId, usuarioId, metodo, refLimpia, fechaPago);
+    }
+
+    private void validarFechaPago(Prestamo prestamo, LocalDate fechaPago) throws ValidacionException {
+        if (prestamo.getFechaSolicitud() != null && fechaPago.isBefore(prestamo.getFechaSolicitud())) {
+            throw new ValidacionException("La fecha de pago no puede ser anterior a la fecha de solicitud del préstamo ("
+                    + Formato.fecha(prestamo.getFechaSolicitud()) + ").");
+        }
     }
 
     public Pago obtenerPorId(int pagoId) throws CrediManagerException {

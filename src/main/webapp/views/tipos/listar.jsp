@@ -27,6 +27,7 @@
     </div>
 <% } %>
 
+<div class="split-view">
 <div class="panel view-panel">
     <div class="table-responsive">
         <table class="table table-hover align-middle">
@@ -34,25 +35,22 @@
                 <tr>
                     <th>Producto crediticio</th>
                     <th class="text-end">Tasa anual</th>
-                    <th class="text-end">Monto mínimo</th>
                     <th class="text-end">Monto máximo</th>
-                    <th>Plazo permitido</th>
-                    <th class="text-end">Mora mensual</th>
+                    <th>Plazo</th>
                     <th>Estado</th>
-                    <th class="text-end">Acciones</th>
                 </tr>
             </thead>
             <tbody>
             <% if (tipos == null || tipos.isEmpty()) { %>
                 <tr>
-                    <td colspan="8" class="empty-state">
+                    <td colspan="5" class="empty-state">
                         <i class="bi bi-tags"></i>
                         <strong>No hay productos crediticios configurados</strong>
                         <span>Registra el primer tipo de préstamo para habilitar solicitudes.</span>
                     </td>
                 </tr>
             <% } else { for (TipoPrestamo t : tipos) { %>
-                <tr>
+                <tr data-detalle="tipo-<%=t.getId()%>" tabindex="0">
                     <td>
                         <div class="entity-meta">
                             <strong>
@@ -65,37 +63,58 @@
                         </div>
                     </td>
                     <td class="text-end fw-bold text-primary"><%=Formato.porcentaje(t.getTasaInteresAnual())%></td>
-                    <td class="text-end"><%=Formato.moneda(t.getMontoMinimo())%></td>
                     <td class="text-end fw-semibold text-dark"><%=Formato.moneda(t.getMontoMaximo())%></td>
                     <td><%=t.getPlazoMinimoMeses()%> a <%=t.getPlazoMaximoMeses()%> meses</td>
-                    <td class="text-end"><%=Formato.porcentaje(t.getPorcentajeMora())%></td>
                     <td>
                         <span class="status-pill <%=t.isActivo() ? "status-activo" : "status-inactivo"%>">
                             <%=t.isActivo() ? "Activo" : "Inactivo"%>
                         </span>
                     </td>
-                    <td class="text-end text-nowrap">
-                        <div class="action-group">
-                            <a class="btn btn-sm btn-outline-primary btn-icon" title="Editar condiciones"
-                               href="<%=ctx%>/tipos?accion=editar&id=<%=t.getId()%>">
-                                <i class="bi bi-pencil"></i>
+                    <template id="tipo-<%=t.getId()%>">
+                        <div class="detail-head">
+                            <div class="detail-icon"><i class="bi bi-tags"></i></div>
+                            <div>
+                                <h3><%=Web.esc(t.getNombre())%></h3>
+                                <span class="status-pill <%=t.isActivo() ? "status-activo" : "status-inactivo"%>"><%=t.isActivo() ? "Activo" : "Inactivo"%></span>
+                            </div>
+                        </div>
+                        <div class="detail-figure">
+                            <span>Tasa de interés anual</span>
+                            <strong><%=Formato.porcentaje(t.getTasaInteresAnual())%></strong>
+                        </div>
+                        <% if (t.getDescripcion() != null && !t.getDescripcion().isBlank()) { %>
+                        <p class="px-4 pt-3 mb-0 small text-secondary"><%=Web.esc(t.getDescripcion())%></p>
+                        <% } %>
+                        <div class="detail-section">Condiciones</div>
+                        <dl class="detail-list">
+                            <div><dt>Monto mínimo</dt><dd><%=Formato.moneda(t.getMontoMinimo())%></dd></div>
+                            <div><dt>Monto máximo</dt><dd><%=Formato.moneda(t.getMontoMaximo())%></dd></div>
+                            <div><dt>Plazo</dt><dd><%=t.getPlazoMinimoMeses()%> a <%=t.getPlazoMaximoMeses()%> meses</dd></div>
+                            <div><dt>Mora mensual</dt><dd><%=Formato.porcentaje(t.getPorcentajeMora())%></dd></div>
+                            <div><dt>Exige garantía</dt><dd><%=t.isRequiereGarantia() ? "Sí" : "No"%></dd></div>
+                        </dl>
+                        <div class="detail-actions">
+                            <a class="btn btn-primary" href="<%=ctx%>/tipos?accion=editar&id=<%=t.getId()%>">
+                                <i class="bi bi-pencil"></i> Editar condiciones
                             </a>
                             <% if (t.isActivo()) { %>
-                            <form class="d-inline" method="post" action="<%=ctx%>/tipos"
+                            <form method="post" action="<%=ctx%>/tipos"
                                   onsubmit="return confirm('¿Desactivar este tipo de préstamo?');">
                                 <input type="hidden" name="accion" value="desactivar">
                                 <input type="hidden" name="id" value="<%=t.getId()%>">
-                                <button class="btn btn-sm btn-outline-danger btn-icon" title="Desactivar" type="submit">
-                                    <i class="bi bi-x-circle"></i>
+                                <button class="btn btn-outline-danger" type="submit">
+                                    <i class="bi bi-x-circle"></i> Desactivar producto
                                 </button>
                             </form>
                             <% } %>
                         </div>
-                    </td>
+                    </template>
                 </tr>
             <% } } %>
             </tbody>
         </table>
     </div>
+</div>
+<%@ include file="/includes/panel-detalle.jsp" %>
 </div>
 <jsp:include page="/includes/footer.jsp"/>

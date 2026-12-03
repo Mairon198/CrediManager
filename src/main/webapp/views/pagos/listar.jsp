@@ -45,20 +45,21 @@
     </div>
 </div>
 
+<div class="split-view">
 <div class="panel view-panel">
     <form class="filter-bar row g-2 align-items-end" method="get" action="<%=ctx%>/pagos">
         <input type="hidden" name="accion" value="listar">
-        <div class="col-md-4">
+        <div class="col-sm-4">
             <label class="form-label mb-1 small">Desde</label>
             <input class="form-control" type="date" name="desde" value="<%=desde%>">
         </div>
-        <div class="col-md-4">
+        <div class="col-sm-4">
             <label class="form-label mb-1 small">Hasta</label>
             <input class="form-control" type="date" name="hasta" value="<%=hasta%>">
         </div>
-        <div class="col-md-4 d-flex gap-2">
+        <div class="col-sm-4 d-flex gap-2">
             <button class="btn btn-primary flex-grow-1" type="submit">
-                <i class="bi bi-funnel me-1"></i> Filtrar fechas
+                <i class="bi bi-funnel me-1"></i> Filtrar
             </button>
             <a class="btn btn-outline-secondary" href="<%=ctx%>/pagos?accion=listar" title="Restablecer"><i class="bi bi-arrow-counterclockwise"></i></a>
         </div>
@@ -69,64 +70,77 @@
             <thead>
                 <tr>
                     <th>Recibo</th>
-                    <th>Préstamo</th>
                     <th>Cliente</th>
                     <th>Cuota</th>
-                    <th>Fecha y hora</th>
-                    <th class="text-end">Monto cuota</th>
-                    <th class="text-end">Mora</th>
+                    <th>Fecha</th>
                     <th class="text-end">Total pagado</th>
-                    <th>Método</th>
-                    <th class="text-end">Acciones</th>
                 </tr>
             </thead>
             <tbody>
             <% if (pagos == null || pagos.isEmpty()) { %>
                 <tr>
-                    <td colspan="10" class="empty-state">
+                    <td colspan="5" class="empty-state">
                         <i class="bi bi-receipt"></i>
                         <strong>No se registraron pagos en este período</strong>
                         <span>Registra un nuevo cobro o amplía el rango de fechas.</span>
                     </td>
                 </tr>
             <% } else { for (Pago g : pagos) { %>
-                <tr>
+                <tr data-detalle="pago-<%=g.getId()%>" tabindex="0">
                     <td><span class="code-chip"><%=Web.esc(g.getNumeroRecibo())%></span></td>
-                    <td><span class="fw-semibold text-dark"><%=Web.esc(g.getNumeroPrestamo())%></span></td>
                     <td>
                         <div class="entity-meta">
                             <strong><%=Web.esc(g.getCliente())%></strong>
-                            <small><%=Web.esc(g.getIdentidadCliente())%></small>
+                            <small><%=Web.esc(g.getNumeroPrestamo())%></small>
                         </div>
                     </td>
                     <td><strong>#<%=g.getNumeroCuota()%></strong></td>
                     <td><%=Formato.fechaHora(g.getFecha())%></td>
-                    <td class="text-end"><%=Formato.moneda(g.getMontoCuota())%></td>
                     <td class="text-end">
-                        <%=Formato.moneda(g.getMora())%>
+                        <span class="fw-bold text-dark"><%=Formato.moneda(g.getTotal())%></span>
                         <% if (g.getDiasAtraso() > 0) { %>
-                            <br><small class="text-danger fw-semibold"><%=g.getDiasAtraso()%> día(s) mora</small>
+                            <br><small class="text-danger fw-semibold">con mora</small>
                         <% } %>
                     </td>
-                    <td class="text-end fw-bold text-dark"><%=Formato.moneda(g.getTotal())%></td>
-                    <td>
-                        <span class="fw-semibold"><%=g.getMetodo().getDescripcion()%></span>
-                        <% if (g.getReferencia() != null && !g.getReferencia().isBlank()) { %>
-                            <br><small class="text-muted">Ref: <%=Web.esc(g.getReferencia())%></small>
-                        <% } %>
-                    </td>
-                    <td class="text-end text-nowrap">
-                        <div class="action-group">
-                            <a class="btn btn-sm btn-outline-primary btn-icon" title="Ver préstamo"
-                               href="<%=ctx%>/prestamos?accion=detalle&id=<%=g.getPrestamoId()%>">
-                                <i class="bi bi-eye"></i>
+                    <template id="pago-<%=g.getId()%>">
+                        <div class="detail-head">
+                            <div class="detail-icon"><i class="bi bi-receipt"></i></div>
+                            <div>
+                                <h3>Recibo <%=Web.esc(g.getNumeroRecibo())%></h3>
+                                <small><%=Formato.fechaHora(g.getFecha())%></small>
+                            </div>
+                        </div>
+                        <div class="detail-figure">
+                            <span>Total pagado</span>
+                            <strong><%=Formato.moneda(g.getTotal())%></strong>
+                        </div>
+                        <div class="detail-section">Préstamo</div>
+                        <dl class="detail-list">
+                            <div><dt>Cliente</dt><dd><%=Web.esc(g.getCliente())%></dd></div>
+                            <div><dt>Identidad</dt><dd><%=Web.esc(g.getIdentidadCliente())%></dd></div>
+                            <div><dt>Préstamo</dt><dd><%=Web.esc(g.getNumeroPrestamo())%></dd></div>
+                            <div><dt>Cuota</dt><dd>#<%=g.getNumeroCuota()%></dd></div>
+                            <div><dt>Vencía el</dt><dd><%=g.getFechaVencimiento() == null ? "—" : Formato.fecha(g.getFechaVencimiento())%></dd></div>
+                        </dl>
+                        <div class="detail-section">Desglose</div>
+                        <dl class="detail-list">
+                            <div><dt>Monto de la cuota</dt><dd><%=Formato.moneda(g.getMontoCuota())%></dd></div>
+                            <div><dt>Mora</dt><dd class="<%=g.getDiasAtraso() > 0 ? "text-danger" : ""%>"><%=Formato.moneda(g.getMora())%><%=g.getDiasAtraso() > 0 ? " (" + g.getDiasAtraso() + " días)" : ""%></dd></div>
+                            <div><dt>Método</dt><dd><%=g.getMetodo().getDescripcion()%></dd></div>
+                            <% if (g.getReferencia() != null && !g.getReferencia().isBlank()) { %>
+                            <div><dt>Referencia</dt><dd><%=Web.esc(g.getReferencia())%></dd></div>
+                            <% } %>
+                            <div><dt>Cajero</dt><dd><%=g.getCajero() == null ? "—" : Web.esc(g.getCajero())%></dd></div>
+                        </dl>
+                        <div class="detail-actions">
+                            <a class="btn btn-primary" target="_blank" href="<%=ctx%>/reportes?accion=recibo&id=<%=g.getId()%>">
+                                <i class="bi bi-file-earmark-pdf"></i> Descargar recibo PDF
                             </a>
-                            <a class="btn btn-sm btn-outline-success btn-icon" title="Descargar recibo PDF" target="_blank"
-                               href="<%=ctx%>/reportes?accion=recibo&id=<%=g.getId()%>">
-                                <i class="bi bi-file-earmark-pdf"></i>
+                            <a class="btn btn-outline-secondary" href="<%=ctx%>/prestamos?accion=detalle&id=<%=g.getPrestamoId()%>">
+                                <i class="bi bi-folder2-open"></i> Ver préstamo
                             </a>
                         </div>
-                    </td>
+                    </template>
                 </tr>
             <% } } %>
             </tbody>
@@ -152,5 +166,7 @@
         </div>
     </nav>
     <% } %>
+</div>
+<%@ include file="/includes/panel-detalle.jsp" %>
 </div>
 <jsp:include page="/includes/footer.jsp"/>

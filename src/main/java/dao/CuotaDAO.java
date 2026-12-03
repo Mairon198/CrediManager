@@ -15,6 +15,18 @@ public interface CuotaDAO {
     /** La cuota que toca cobrar (la más antigua sin pagar). */
     Optional<Cuota> siguientePendiente(int prestamoId) throws PersistenciaException;
 
+    /**
+     * DEMOSTRACIÓN: mueve el vencimiento de una cuota no pagada a {@code nuevoVencimiento} (en el pasado),
+     * la marca VENCIDA y pasa el préstamo de ACTIVO a EN_MORA, para que se genere mora real.
+     */
+    boolean simularAtraso(int cuotaId, java.time.LocalDate nuevoVencimiento) throws PersistenciaException;
+
+    /**
+     * Devuelve la cuota a su vencimiento original (desembolso + número de cuota en meses) y recalcula
+     * su estado; si el préstamo ya no tiene cuotas vencidas, vuelve de EN_MORA a ACTIVO.
+     */
+    boolean quitarAtraso(int cuotaId, java.time.LocalDate hoy) throws PersistenciaException;
+
     /** Cuotas atrasadas con días de atraso y mora al día (vista vw_CuotasVencidas). */
     List<Cuota> listarVencidas() throws PersistenciaException;
 }

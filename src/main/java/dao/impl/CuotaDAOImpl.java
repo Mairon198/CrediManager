@@ -70,4 +70,32 @@ public class CuotaDAOImpl extends CrediDAOBase implements CuotaDAO {
         return consultarLista("SELECT * FROM dbo.vw_CuotasVencidas ORDER BY dias_atraso DESC, numero_prestamo",
                 this::mapearVencida);
     }
+
+    @Override
+    public boolean simularAtraso(int cuotaId, java.time.LocalDate nuevoVencimiento) throws PersistenciaException {
+        return ejecutarEnTransaccion(cn -> {
+            int n = ejecutarUpdate(cn, "UPDATE dbo.Cuotas SET fecha_vencimiento = ?, estado = 'VENCIDA' "
+                    + "WHERE cuota_id = ? AND estado <> 'PAGADA'", nuevoVencimiento, cuotaId);
+            if (n == 0) return false;
+            ejecutarUpdate(cn, "UPDATE dbo.Prestamos SET estado = 'EN_MORA' WHERE estado = 'ACTIVO' "
+                    + "AND prestamo_id = (SELECT prestamo_id FROM dbo.Cuotas WHERE cuota_id = ?)", cuotaId);
+            return true;
+        });
+    }
+
+    @Override
+    public boolean quitarAtraso(int cuotaId, java.time.LocalDate hoy) throws PersistenciaException {
+        return ejecutarEnTransaccion(cn -> {
+            int n = ejecutarUpdate(cn, "UPDATE c SET "
+                    + "c.fecha_vencimiento = DATEADD(MONTH, c.numero_cuota, p.fecha_desembolso), "
+                    + "c.estado = CASE WHEN DATEADD(MONTH, c.numero_cuota, p.fecha_desembolso) < ? THEN 'VENCIDA' ELSE 'PENDIENTE' END "
+                    + "FROM dbo.Cuotas c INNER JOIN dbo.Prestamos p ON p.prestamo_id = c.prestamo_id "
+                    + "WHERE c.cuota_id = ? AND c.estado <> 'PAGADA' AND p.fecha_desembolso IS NOT NULL", hoy, cuotaId);
+            if (n == 0) return false;
+            ejecutarUpdate(cn, "UPDATE p SET p.estado = 'ACTIVO' FROM dbo.Prestamos p "
+                    + "WHERE p.estado = 'EN_MORA' AND p.prestamo_id = (SELECT prestamo_id FROM dbo.Cuotas WHERE cuota_id = ?) "
+                    + "AND NOT EXISTS (SELECT 1 FROM dbo.Cuotas x WHERE x.prestamo_id = p.prestamo_id AND x.estado = 'VENCIDA')", cuotaId);
+            return true;
+        });
+    }
 }

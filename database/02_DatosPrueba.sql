@@ -25,7 +25,7 @@ GO
 
 -- Préstamos de prueba en distintos estados.
 -- Las fechas se calculan desde HOY para que el ejemplo funcione cualquier día que se ejecute.
-DECLARE @hoy DATE = CAST(SYSDATETIME() AS DATE);
+DECLARE @hoy DATE = dbo.fn_Hoy();   -- fecha de Honduras (ver 03_ZonaHorariaHonduras.sql)
 DECLARE @id INT, @des DATE, @fecha DATE, @k INT, @cuota DECIMAL(12,2), @pago INT, @total DECIMAL(12,2);
 DECLARE @asesor INT = (SELECT usuario_id FROM dbo.Usuarios WHERE nombre_usuario = 'asesor');
 DECLARE @cajero INT = (SELECT usuario_id FROM dbo.Usuarios WHERE nombre_usuario = 'cajero');

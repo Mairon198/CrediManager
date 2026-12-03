@@ -44,7 +44,8 @@ public class PagoServlet extends HttpServlet {
                     break;
                 case "nuevo":
                 case "registrar":
-                    mostrarRegistro(request, response, Formato.aEntero(request.getParameter("prestamoId")), null);
+                    mostrarRegistro(request, response, Formato.aEntero(request.getParameter("prestamoId")),
+                            Formato.aFecha(request.getParameter("fecha")), null);
                     break;
                 default:
                     response.sendError(HttpServletResponse.SC_NOT_FOUND, "La acción solicitada no existe: " + accion);
@@ -79,13 +80,16 @@ public class PagoServlet extends HttpServlet {
     }
 
     /** Muestra los préstamos con cuotas por cobrar y, si se eligió uno, la cuota que toca pagar. */
-    private void mostrarRegistro(HttpServletRequest request, HttpServletResponse response, int prestamoId, String error)
+    private void mostrarRegistro(HttpServletRequest request, HttpServletResponse response, int prestamoId,
+                                 LocalDate fechaPago, String error)
             throws PersistenciaException, ServletException, IOException {
         request.setAttribute("prestamos", pagoService.listarPrestamosVigentes());
+        // Fecha con la que se calcula la mora y se registra el pago (por defecto, hoy)
+        request.setAttribute("fechaPago", fechaPago == null ? LocalDate.now() : fechaPago);
 
         if (prestamoId > 0) {
             try {
-                LiquidacionCuota liq = pagoService.prepararCobro(prestamoId);
+                LiquidacionCuota liq = pagoService.prepararCobro(prestamoId, fechaPago);
                 request.setAttribute("prestamo", liq.getPrestamo());
                 request.setAttribute("cuota", liq.getCuota());
                 request.setAttribute("mora", liq.getMora());
@@ -105,6 +109,7 @@ public class PagoServlet extends HttpServlet {
             throws ServletException, IOException {
         request.setCharacterEncoding("UTF-8");
         int prestamoId = Formato.aEntero(request.getParameter("prestamo_id"));
+        LocalDate fechaPago = Formato.aFecha(request.getParameter("fecha_pago"));
         try {
             if (prestamoId <= 0) throw new IllegalArgumentException("Seleccione un préstamo.");
             MetodoPago metodo;
@@ -117,13 +122,13 @@ public class PagoServlet extends HttpServlet {
             if (metodo != MetodoPago.EFECTIVO && referencia.isEmpty()) {
                 throw new IllegalArgumentException("Para tarjeta o transferencia escriba el número de referencia.");
             }
-            Pago pago = pagoService.registrarPago(prestamoId, Web.usuarioOperador(request), metodo, referencia);
+            Pago pago = pagoService.registrarPago(prestamoId, Web.usuarioOperador(request), metodo, referencia, fechaPago);
             request.getSession().setAttribute("mensajePagos", "Pago registrado. Recibo " + pago.getNumeroRecibo()
                     + " por " + Formato.moneda(pago.getTotal()) + " (cuota #" + pago.getNumeroCuota() + ").");
             response.sendRedirect(request.getContextPath() + "/pagos?accion=listar");
         } catch (IllegalArgumentException | CrediManagerException e) {
             try {
-                mostrarRegistro(request, response, prestamoId, e.getMessage());
+                mostrarRegistro(request, response, prestamoId, fechaPago, e.getMessage());
             } catch (PersistenciaException ex) {
                 throw new ServletException("No se pudo cargar el formulario de pagos.", ex);
             }

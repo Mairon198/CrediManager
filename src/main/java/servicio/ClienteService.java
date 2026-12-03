@@ -11,6 +11,7 @@ import excepciones.ReglaNegocioException;
 import excepciones.ValidacionException;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import modelo.Cliente;
 import modelo.Prestamo;
@@ -60,6 +61,33 @@ public class ClienteService {
         obtenerPorId(clienteId);
         verificarSinPrestamosVigentes(clienteId);
         return clienteDAO.desactivar(clienteId);
+    }
+
+    /** Reactiva un cliente que fue desactivado. */
+    public boolean activar(int clienteId) throws CrediManagerException {
+        Cliente c = obtenerPorId(clienteId);
+        if (c.isActivo()) {
+            throw new ReglaNegocioException("El cliente " + c.getNombreCompleto() + " ya está activo.");
+        }
+        return clienteDAO.activar(clienteId);
+    }
+
+    /**
+     * Elimina definitivamente un cliente. Solo se permite si no tiene ningún préstamo registrado
+     * (en cualquier estado), para no perder el historial crediticio.
+     */
+    public void eliminar(int clienteId) throws CrediManagerException {
+        Cliente c = obtenerPorId(clienteId);
+        int prestamos = clienteDAO.contarPrestamos(clienteId);
+        if (prestamos > 0 || !clienteDAO.eliminar(clienteId)) {
+            throw new ReglaNegocioException("No se puede eliminar a " + c.getNombreCompleto() + " porque tiene "
+                    + Math.max(prestamos, 1) + " préstamo(s) registrado(s). Puede desactivarlo en su lugar.");
+        }
+    }
+
+    /** Cantidad de préstamos por cliente, para saber a quién se le puede ofrecer la opción de eliminar. */
+    public Map<Integer, Integer> contarPrestamosPorCliente() throws PersistenciaException {
+        return clienteDAO.contarPrestamosPorCliente();
     }
 
     public Cliente obtenerPorId(int clienteId) throws CrediManagerException {

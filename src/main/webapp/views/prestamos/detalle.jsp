@@ -32,7 +32,7 @@
             <i class="bi bi-calendar2-week me-1"></i> Plan de pagos
         </a>
         <% if (puedeGestionarCredito) { %>
-        <a class="btn btn-outline-secondary btn-sm px-3" href="<%=ctx%>/garantias?prestamoId=<%=p.getId()%>">
+        <a class="btn btn-outline-primary btn-sm px-3" href="<%=ctx%>/garantias?prestamoId=<%=p.getId()%>">
             <i class="bi bi-shield-check me-1"></i> Garantías y fiadores
         </a>
         <% } %>
@@ -131,6 +131,14 @@
             <a class="btn btn-outline-secondary" href="<%=ctx%>/prestamos?accion=editar&id=<%=p.getId()%>">
                 <i class="bi bi-pencil me-1"></i> Editar solicitud
             </a>
+            <form method="post" action="<%=ctx%>/prestamos"
+                  onsubmit="return confirm('¿Eliminar definitivamente la solicitud <%=Web.esc(p.getNumeroPrestamo())%>? También se borran sus garantías y fiadores. Esta acción no se puede deshacer.');">
+                <input type="hidden" name="accion" value="eliminar">
+                <input type="hidden" name="id" value="<%=p.getId()%>">
+                <button class="btn btn-outline-danger" type="submit">
+                    <i class="bi bi-trash3 me-1"></i> Eliminar solicitud
+                </button>
+            </form>
             <form method="post" action="<%=ctx%>/prestamos" onsubmit="return confirm('¿Confirmas aprobar esta solicitud de préstamo?');">
                 <input type="hidden" name="accion" value="aprobar">
                 <input type="hidden" name="id" value="<%=p.getId()%>">
@@ -147,7 +155,10 @@
                 <input type="hidden" name="id" value="<%=p.getId()%>">
                 <div>
                     <label class="form-label mb-1 small">Fecha de desembolso</label>
-                    <input class="form-control form-control-sm" type="date" name="fecha">
+                    <input class="form-control form-control-sm" type="date" name="fecha"
+                           min="<%=p.getFechaSolicitud() == null ? "" : p.getFechaSolicitud()%>"
+                           data-error="No puede ser anterior a la fecha de solicitud (<%=Formato.fecha(p.getFechaSolicitud())%>).">
+                    <small class="text-muted d-block mt-1">Desde el <%=Formato.fecha(p.getFechaSolicitud())%>. Vacía = hoy.</small>
                 </div>
                 <button class="btn btn-primary px-3" type="submit">
                     <i class="bi bi-cash-coin me-1"></i> Desembolsar y generar cuotas

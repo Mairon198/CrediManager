@@ -1,5 +1,5 @@
 <%@page contentType="text/html" pageEncoding="UTF-8"%>
-<%@page import="java.util.*,java.math.BigDecimal,java.math.RoundingMode,modelo.ResumenCartera,util.Formato,util.Web"%>
+<%@page import="java.util.*,java.math.BigDecimal,java.math.RoundingMode,modelo.ResumenCartera,modelo.Cuota,modelo.Usuario,modelo.enums.Rol,util.Formato,util.Sesion,util.Web"%>
 <%
     request.setAttribute("tituloPagina", "Dashboard");
     List<ResumenCartera> cartera = (List<ResumenCartera>) request.getAttribute("cartera");
@@ -12,8 +12,12 @@
     int prestamosEnMora = request.getAttribute("prestamosEnMora") == null ? 0 : (Integer) request.getAttribute("prestamosEnMora");
     BigDecimal montoColocado = request.getAttribute("montoColocado") == null ? BigDecimal.ZERO : (BigDecimal) request.getAttribute("montoColocado");
     BigDecimal saldoPendiente = request.getAttribute("saldoPendiente") == null ? BigDecimal.ZERO : (BigDecimal) request.getAttribute("saldoPendiente");
-    BigDecimal cobradoHoy = request.getAttribute("cobradoHoy") == null ? BigDecimal.ZERO : (BigDecimal) request.getAttribute("cobradoHoy");
-    BigDecimal cobradoMes = request.getAttribute("cobradoMes") == null ? BigDecimal.ZERO : (BigDecimal) request.getAttribute("cobradoMes");
+    List<Cuota> cuotasVencidas = request.getAttribute("cuotasVencidas") == null ? Collections.emptyList() : (List<Cuota>) request.getAttribute("cuotasVencidas");
+    Usuario usuarioTablero = Sesion.actual(request);
+    boolean puedeCobrar = usuarioTablero != null && (usuarioTablero.getRol() == Rol.ADMIN || usuarioTablero.getRol() == Rol.CAJERO);
+    BigDecimal totalVencido = BigDecimal.ZERO;
+    for (Cuota cv : cuotasVencidas) { totalVencido = totalVencido.add(cv.getTotalAPagar() == null ? BigDecimal.ZERO : cv.getTotalAPagar()); }
+    final int MAX_VENCIDAS = 10;
     String ctx = request.getContextPath();
 %>
 <jsp:include page="/includes/header.jsp"/>
@@ -136,17 +140,6 @@
             <small>Cuotas pendientes de cobro en cartera</small>
         </div>
 
-        <div class="mini-metrics">
-            <div class="mini-metric">
-                <span>Cobrado hoy</span>
-                <strong class="text-success"><%=Formato.moneda(cobradoHoy)%></strong>
-            </div>
-            <div class="mini-metric">
-                <span>Cobrado este mes</span>
-                <strong><%=Formato.moneda(cobradoMes)%></strong>
-            </div>
-        </div>
-
         <a class="panel-action" href="<%=ctx%>/reportes">
             <span>Descargar informes PDF de cartera y mora</span>
             <i class="bi bi-arrow-right"></i>
@@ -190,6 +183,75 @@
             </tbody>
         </table>
     </div>
+</section>
+
+<section class="panel table-panel mt-4">
+    <div class="panel-heading">
+        <div>
+            <h2>Cuotas vencidas</h2>
+            <p>Clientes con pagos atrasados, días de atraso y mora calculada al día de hoy</p>
+        </div>
+        <span class="table-count <%=cuotasVencidas.isEmpty() ? "" : "table-count-danger"%>">
+            <%=cuotasVencidas.size()%> cuota(s) · <%=Formato.moneda(totalVencido)%>
+        </span>
+    </div>
+    <div class="table-responsive mt-3">
+        <table class="table align-middle">
+            <thead>
+                <tr>
+                    <th>Préstamo</th>
+                    <th>Cliente</th>
+                    <th class="text-center">Cuota</th>
+                    <th>Vencimiento</th>
+                    <th class="text-center">Atraso</th>
+                    <th class="text-end">Monto</th>
+                    <th class="text-end">Mora</th>
+                    <th class="text-end">Total a pagar</th>
+                    <th class="text-end">Acción</th>
+                </tr>
+            </thead>
+            <tbody>
+            <% if (cuotasVencidas.isEmpty()) { %>
+                <tr><td colspan="9" class="text-center empty-row">
+                    <i class="bi bi-check-circle text-success"></i> No hay cuotas vencidas. Toda la cartera está al día.
+                </td></tr>
+            <% } else { int mostradas = 0; for (Cuota cv : cuotasVencidas) { if (mostradas++ >= MAX_VENCIDAS) break; %>
+                <tr>
+                    <td><span class="code-chip"><%=Web.esc(cv.getNumeroPrestamo())%></span></td>
+                    <td>
+                        <div class="fw-semibold text-dark"><%=Web.esc(cv.getCliente())%></div>
+                        <small class="text-muted"><i class="bi bi-telephone"></i> <%=Web.esc(cv.getTelefonoCliente() == null ? "Sin teléfono" : cv.getTelefonoCliente())%></small>
+                    </td>
+                    <td class="text-center">#<%=cv.getNumeroCuota()%></td>
+                    <td><%=Formato.fecha(cv.getFechaVencimiento())%></td>
+                    <td class="text-center">
+                        <span class="status-pill <%=cv.getDiasAtraso() > 30 ? "status-rechazado" : "status-en_mora"%>"><%=cv.getDiasAtraso()%> días</span>
+                    </td>
+                    <td class="text-end"><%=Formato.moneda(cv.getMontoCuota())%></td>
+                    <td class="text-end text-danger"><%=Formato.moneda(cv.getMoraAlDia())%></td>
+                    <td class="text-end fw-bold text-dark"><%=Formato.moneda(cv.getTotalAPagar())%></td>
+                    <td class="text-end">
+                        <% if (puedeCobrar) { %>
+                        <a class="btn btn-sm btn-primary" href="<%=request.getContextPath()%>/pagos?accion=registrar&amp;prestamoId=<%=cv.getPrestamoId()%>">
+                            <i class="bi bi-cash-coin"></i> Cobrar
+                        </a>
+                        <% } else { %>
+                        <a class="btn btn-sm btn-outline-secondary" href="<%=request.getContextPath()%>/prestamos?accion=detalle&amp;id=<%=cv.getPrestamoId()%>">
+                            Ver préstamo
+                        </a>
+                        <% } %>
+                    </td>
+                </tr>
+            <% } } %>
+            </tbody>
+        </table>
+    </div>
+    <% if (cuotasVencidas.size() > MAX_VENCIDAS) { %>
+    <a class="panel-action" href="<%=request.getContextPath()%>/reportes">
+        <span>Se muestran las <%=MAX_VENCIDAS%> más atrasadas de <%=cuotasVencidas.size()%>. Ver todas en el reporte PDF de mora</span>
+        <i class="bi bi-arrow-right"></i>
+    </a>
+    <% } %>
 </section>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>

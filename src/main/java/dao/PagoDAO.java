@@ -15,7 +15,14 @@ public interface PagoDAO {
      * Cobra la siguiente cuota pendiente con sp_RegistrarPago (calcula la mora,
      * marca la cuota y actualiza el estado del préstamo) y devuelve el recibo.
      */
-    Pago registrarPago(int prestamoId, int usuarioId, MetodoPago metodo, String referencia) throws PersistenciaException;
+    /** Registra el pago con fecha de hoy. */
+    default Pago registrarPago(int prestamoId, int usuarioId, MetodoPago metodo, String referencia) throws PersistenciaException {
+        return registrarPago(prestamoId, usuarioId, metodo, referencia, null);
+    }
+
+    /** Registra el pago en la fecha indicada (null = hoy); la mora se calcula contra esa fecha. */
+    Pago registrarPago(int prestamoId, int usuarioId, MetodoPago metodo, String referencia, LocalDate fechaPago)
+            throws PersistenciaException;
 
     /** Mora que se cobraría hoy (o en la fecha indicada) por la siguiente cuota. */
     BigDecimal calcularMora(int prestamoId, LocalDate fecha) throws PersistenciaException;

@@ -15,7 +15,7 @@
 </div>
 
 <div class="row g-4">
-    <div class="col-md-6 col-xl-4">
+    <div class="col-md-6 col-xl-3">
         <div class="panel report-card">
             <div class="report-icon icon-blue"><i class="bi bi-pie-chart-fill"></i></div>
             <h5 class="fw-bold mb-2">Reporte general de cartera</h5>
@@ -30,7 +30,7 @@
         </div>
     </div>
 
-    <div class="col-md-6 col-xl-4">
+    <div class="col-md-6 col-xl-3">
         <div class="panel report-card">
             <div class="report-icon icon-red"><i class="bi bi-exclamation-triangle-fill"></i></div>
             <h5 class="fw-bold mb-2">Reporte de cartera en mora</h5>
@@ -45,7 +45,23 @@
         </div>
     </div>
 
-    <div class="col-md-6 col-xl-4">
+    <div class="col-md-6 col-xl-3">
+        <div class="panel report-card">
+            <div class="report-icon icon-green"><i class="bi bi-people-fill"></i></div>
+            <h5 class="fw-bold mb-2">Clientes con préstamo</h5>
+            <p class="text-secondary mb-4" style="font-size:13.5px">
+                Cada cliente con préstamo vigente: monto prestado, cuánto ha abonado, mora pendiente (si aplica)
+                y cuánto le resta por pagar, con totales.
+            </p>
+            <div class="mt-auto">
+                <a class="btn btn-primary w-100" target="_blank" href="<%=ctx%>/reportes?accion=clientes">
+                    <i class="bi bi-file-earmark-pdf me-1"></i> Descargar clientes PDF
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-6 col-xl-3">
         <div class="panel report-card">
             <div class="report-icon icon-green"><i class="bi bi-receipt-cutoff"></i></div>
             <h5 class="fw-bold mb-2">Reimpresión de recibo de pago</h5>

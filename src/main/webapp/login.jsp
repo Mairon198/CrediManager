@@ -26,16 +26,16 @@
             min-height: 100vh;
             font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
             background:
-                radial-gradient(circle at 52% 45%, #0d4a80 0%, #07284a 45%, #041529 100%);
+                radial-gradient(circle at 52% 45%, #22302a 0%, #151b18 48%, #0b0e0c 100%);
             display: grid;
             place-items: center;
             padding: 24px 16px;
             position: relative;
             overflow-x: hidden;
-            color: #e2f1ff;
+            color: #e4efe8;
         }
 
-        /* Reflejo suave de piso como en la imagen de referencia */
+        /* Reflejo suave de piso */
         body::after {
             content: "";
             position: fixed;
@@ -43,7 +43,7 @@
             right: 0;
             bottom: 0;
             height: 22vh;
-            background: linear-gradient(180deg, transparent 0%, rgba(76, 201, 255, 0.08) 55%, rgba(4, 20, 38, 0.65) 100%);
+            background: linear-gradient(180deg, transparent 0%, rgba(52, 211, 153, 0.05) 55%, rgba(6, 9, 7, 0.7) 100%);
             pointer-events: none;
         }
 
@@ -54,13 +54,13 @@
             width: min(390px, 94vw);
             padding: 44px 36px 40px;
             border-radius: 38px;
-            background: linear-gradient(165deg, rgba(21, 97, 163, 0.58) 0%, rgba(8, 56, 108, 0.72) 100%);
+            background: linear-gradient(165deg, rgba(40, 52, 45, 0.72) 0%, rgba(22, 28, 25, 0.86) 100%);
             backdrop-filter: blur(18px);
             -webkit-backdrop-filter: blur(18px);
-            border: 1.5px solid rgba(94, 204, 255, 0.38);
+            border: 1.5px solid rgba(52, 211, 153, 0.28);
             box-shadow:
-                0 28px 65px rgba(2, 12, 27, 0.65),
-                inset 0 1px 1px rgba(255, 255, 255, 0.22);
+                0 28px 65px rgba(0, 0, 0, 0.6),
+                inset 0 1px 1px rgba(255, 255, 255, 0.12);
         }
 
         /* Destello de luz izquierdo */
@@ -72,8 +72,8 @@
             width: 3px;
             height: 92px;
             border-radius: 999px;
-            background: linear-gradient(180deg, transparent, #7ee0ff, #ffffff, #7ee0ff, transparent);
-            box-shadow: 0 0 18px 4px rgba(94, 215, 255, 0.85);
+            background: linear-gradient(180deg, transparent, #6ee7b7, #ffffff, #6ee7b7, transparent);
+            box-shadow: 0 0 18px 4px rgba(52, 211, 153, 0.7);
             pointer-events: none;
         }
 
@@ -86,8 +86,8 @@
             width: 3px;
             height: 105px;
             border-radius: 999px;
-            background: linear-gradient(180deg, transparent, #7ee0ff, #ffffff, #7ee0ff, transparent);
-            box-shadow: 0 0 20px 5px rgba(94, 215, 255, 0.9);
+            background: linear-gradient(180deg, transparent, #6ee7b7, #ffffff, #6ee7b7, transparent);
+            box-shadow: 0 0 20px 5px rgba(52, 211, 153, 0.75);
             pointer-events: none;
         }
 
@@ -102,14 +102,14 @@
             height: 96px;
             margin: 0 auto 16px;
             border-radius: 50%;
-            border: 2px solid #4cc9ff;
-            background: radial-gradient(circle, rgba(76, 201, 255, 0.14) 0%, rgba(5, 40, 82, 0.25) 100%);
+            border: 2px solid #34d399;
+            background: radial-gradient(circle, rgba(52, 211, 153, 0.12) 0%, rgba(6, 30, 20, 0.3) 100%);
             box-shadow:
-                0 0 24px rgba(76, 201, 255, 0.28),
-                inset 0 0 16px rgba(76, 201, 255, 0.14);
+                0 0 24px rgba(52, 211, 153, 0.22),
+                inset 0 0 16px rgba(52, 211, 153, 0.12);
             display: grid;
             place-items: center;
-            color: #5cd6ff;
+            color: #6ee7b7;
             font-size: 40px;
         }
 
@@ -122,7 +122,7 @@
         }
 
         .app-title span {
-            color: #5cd6ff;
+            color: #6ee7b7;
             font-weight: 600;
         }
 
@@ -132,7 +132,7 @@
             font-weight: 600;
             letter-spacing: 2px;
             text-transform: uppercase;
-            color: rgba(186, 226, 255, 0.72);
+            color: rgba(209, 250, 229, 0.62);
         }
 
         /* Mensajes de error o salida */
@@ -160,13 +160,13 @@
             color: #d1fae5;
         }
 
-        /* Barras de entrada azul profundo como en la imagen */
+        /* Barras de entrada oscuras */
         .input-bar {
             display: flex;
             align-items: center;
             height: 48px;
-            background: rgba(3, 34, 76, 0.82);
-            border: 1px solid rgba(76, 201, 255, 0.18);
+            background: rgba(9, 13, 11, 0.72);
+            border: 1px solid rgba(52, 211, 153, 0.16);
             border-radius: 6px;
             padding: 0 14px;
             margin-bottom: 14px;
@@ -174,13 +174,13 @@
         }
 
         .input-bar:focus-within {
-            border-color: #5cd6ff;
-            background: rgba(2, 28, 65, 0.94);
-            box-shadow: 0 0 14px rgba(76, 201, 255, 0.28);
+            border-color: #34d399;
+            background: rgba(7, 10, 8, 0.92);
+            box-shadow: 0 0 14px rgba(52, 211, 153, 0.22);
         }
 
         .input-bar i.lead-icon {
-            color: #b8dcff;
+            color: #a7d8c0;
             font-size: 17px;
             margin-right: 13px;
             flex-shrink: 0;
@@ -198,7 +198,7 @@
         }
 
         .input-bar input::placeholder {
-            color: rgba(176, 212, 245, 0.68);
+            color: rgba(200, 225, 212, 0.55);
             font-weight: 400;
         }
 
@@ -206,14 +206,14 @@
         .input-bar input:-webkit-autofill,
         .input-bar input:-webkit-autofill:focus {
             -webkit-text-fill-color: #ffffff;
-            -webkit-box-shadow: 0 0 0px 1000px #042450 inset;
+            -webkit-box-shadow: 0 0 0px 1000px #0d120f inset;
             transition: background-color 5000s ease-in-out 0s;
         }
 
         .btn-eye {
             border: 0;
             background: transparent;
-            color: rgba(184, 220, 255, 0.72);
+            color: rgba(200, 225, 212, 0.7);
             cursor: pointer;
             font-size: 16px;
             padding: 4px;
@@ -233,7 +233,7 @@
             justify-content: space-between;
             margin: 6px 2px 24px;
             font-size: 11.5px;
-            color: rgba(203, 230, 255, 0.8);
+            color: rgba(220, 235, 227, 0.8);
         }
 
         .remember-label {
@@ -245,14 +245,14 @@
         }
 
         .remember-label input {
-            accent-color: #052652;
+            accent-color: #059669;
             width: 14px;
             height: 14px;
             cursor: pointer;
         }
 
         .forgot-link {
-            color: rgba(203, 230, 255, 0.78);
+            color: rgba(220, 235, 227, 0.78);
             font-style: italic;
             text-decoration: none;
             transition: color 0.15s ease;
@@ -267,9 +267,9 @@
         .btn-login {
             width: 100%;
             height: 48px;
-            border: 1px solid rgba(92, 214, 255, 0.28);
+            border: 1px solid rgba(110, 231, 183, 0.3);
             border-radius: 10px;
-            background: linear-gradient(90deg, #032552 0%, #0958a6 55%, #0d74d1 100%);
+            background: linear-gradient(90deg, #064e3b 0%, #047857 55%, #059669 100%);
             color: #ffffff;
             font-family: inherit;
             font-size: 13px;
@@ -277,14 +277,14 @@
             letter-spacing: 1.8px;
             text-transform: uppercase;
             cursor: pointer;
-            box-shadow: 0 10px 24px rgba(2, 18, 42, 0.48);
+            box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
             transition: transform 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
         }
 
         .btn-login:hover {
             filter: brightness(1.12);
             transform: translateY(-1px);
-            box-shadow: 0 14px 28px rgba(9, 104, 196, 0.45);
+            box-shadow: 0 14px 28px rgba(5, 150, 105, 0.38);
         }
 
         .btn-login:active {

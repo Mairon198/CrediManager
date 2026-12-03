@@ -1,5 +1,5 @@
 <%@page contentType="text/html" pageEncoding="UTF-8"%>
-<%@page import="java.util.List,modelo.Prestamo,modelo.Cuota,util.Formato,util.Web"%>
+<%@page import="java.util.List,java.math.BigDecimal,modelo.Prestamo,modelo.Cuota,modelo.Usuario,modelo.enums.EstadoCuota,modelo.enums.Rol,util.Formato,util.Sesion,util.Web"%>
 <%
     request.setAttribute("tituloPagina", "Plan de pagos");
     Prestamo p = (Prestamo) request.getAttribute("prestamo");
@@ -8,6 +8,17 @@
     String error = (String) request.getAttribute("error");
     int sel = p == null ? 0 : p.getId();
     String ctx = request.getContextPath();
+    String mensaje = (String) session.getAttribute("mensajePrestamos");
+    String errorSesion = (String) session.getAttribute("errorPrestamos");
+    session.removeAttribute("mensajePrestamos");
+    session.removeAttribute("errorPrestamos");
+    if (error == null) error = errorSesion;
+    Usuario usuarioPlan = Sesion.actual(request);
+    // Simular atraso: solo administrador y solo en préstamos activos o en mora (demostraciones)
+    boolean puedeSimular = usuarioPlan != null && usuarioPlan.getRol() == Rol.ADMIN && p != null && p.getEstado().estaVigente();
+    BigDecimal moraTotal = BigDecimal.ZERO;
+    if (cuotas != null) for (Cuota c : cuotas) if (c.getMoraAlDia() != null) moraTotal = moraTotal.add(c.getMoraAlDia());
+    int columnas = puedeSimular ? 10 : 9;
 %>
 <jsp:include page="/includes/header.jsp"/>
 <jsp:include page="/includes/menu.jsp"/>
@@ -25,6 +36,11 @@
     <% } %>
 </div>
 
+<% if (mensaje != null) { %>
+    <div class="alert alert-success d-flex align-items-center gap-2">
+        <i class="bi bi-check-circle-fill"></i><span><%=Web.esc(mensaje)%></span>
+    </div>
+<% } %>
 <% if (error != null) { %>
     <div class="alert alert-danger d-flex align-items-center gap-2">
         <i class="bi bi-exclamation-octagon-fill"></i><span><%=Web.esc(error)%></span>
@@ -70,10 +86,21 @@
     <div class="kpi-tile">
         <span class="kpi-label">Saldo pendiente</span>
         <div class="kpi-value"><%=Formato.moneda(p.getSaldoPendiente())%></div>
+        <% if (moraTotal.signum() > 0) { %>
+        <small class="text-danger fw-semibold">+ <%=Formato.moneda(moraTotal)%> de mora al día</small>
+        <% } %>
     </div>
 </div>
 <% } %>
 
+<% if (puedeSimular) { %>
+<div class="alert alert-warning d-flex align-items-start gap-2 small">
+    <i class="bi bi-info-circle-fill mt-1"></i>
+    <span><strong>Modo demostración (solo administrador):</strong> "Poner en mora" mueve el vencimiento de la cuota
+        al pasado según los días de atraso indicados, para mostrar la mora y los saldos pendientes.
+        "Quitar atraso" la devuelve a su fecha original.</span>
+</div>
+<% } %>
 <div class="panel view-panel">
     <div class="table-responsive">
         <table class="table table-hover align-middle">
@@ -86,13 +113,15 @@
                     <th class="text-end">Total cuota</th>
                     <th class="text-end">Saldo restante</th>
                     <th>Estado</th>
+                    <th class="text-end">Mora al día</th>
                     <th>Fecha de pago</th>
+                    <% if (puedeSimular) { %><th class="text-end">Demostración</th><% } %>
                 </tr>
             </thead>
             <tbody>
             <% if (cuotas == null || cuotas.isEmpty()) { %>
                 <tr>
-                    <td colspan="8" class="empty-state">
+                    <td colspan="<%=columnas%>" class="empty-state">
                         <i class="bi bi-calendar2-week"></i>
                         <strong>No hay cuotas generadas para mostrar</strong>
                         <span><%=p == null ? "Elige un préstamo en el selector superior para ver su calendario." : "El plan de pagos oficial se genera automáticamente al desembolsar el préstamo."%></span>
@@ -111,7 +140,41 @@
                             <%=c.getEstado().getDescripcion()%>
                         </span>
                     </td>
+                    <td class="text-end">
+                        <% if (c.getMoraAlDia() != null && c.getMoraAlDia().signum() > 0) { %>
+                            <span class="text-danger fw-bold"><%=Formato.moneda(c.getMoraAlDia())%></span>
+                            <br><small class="text-muted"><%=c.getDiasAtraso()%> día(s)</small>
+                        <% } else { %>—<% } %>
+                    </td>
                     <td><%=c.getFechaPago() == null ? "—" : Formato.fecha(c.getFechaPago())%></td>
+                    <% if (puedeSimular) { %>
+                    <td class="text-end text-nowrap">
+                        <% if (c.getEstado() == EstadoCuota.PAGADA) { %>
+                            <span class="text-muted">—</span>
+                        <% } else if (c.getEstado() == EstadoCuota.VENCIDA) { %>
+                            <form method="post" action="<%=ctx%>/prestamos" class="d-inline">
+                                <input type="hidden" name="accion" value="quitar-atraso">
+                                <input type="hidden" name="id" value="<%=p.getId()%>">
+                                <input type="hidden" name="cuotaId" value="<%=c.getId()%>">
+                                <button class="btn btn-sm btn-outline-secondary" type="submit" title="Devolver la cuota a su vencimiento original">
+                                    <i class="bi bi-arrow-counterclockwise"></i> Quitar atraso
+                                </button>
+                            </form>
+                        <% } else { %>
+                            <form method="post" action="<%=ctx%>/prestamos" class="d-inline-flex gap-1 align-items-center"
+                                  onsubmit="return confirm('Demostración: la cuota #<%=c.getNumeroCuota()%> quedará vencida con los días de atraso indicados y el préstamo pasará a En mora. ¿Continuar?');">
+                                <input type="hidden" name="accion" value="simular-atraso">
+                                <input type="hidden" name="id" value="<%=p.getId()%>">
+                                <input type="hidden" name="cuotaId" value="<%=c.getId()%>">
+                                <input class="form-control form-control-sm text-end" type="number" name="dias" value="30" min="1" max="365"
+                                       style="width:72px" title="Días de atraso" aria-label="Días de atraso">
+                                <button class="btn btn-sm btn-outline-danger" type="submit" title="Poner esta cuota en mora">
+                                    <i class="bi bi-exclamation-triangle"></i> Poner en mora
+                                </button>
+                            </form>
+                        <% } %>
+                    </td>
+                    <% } %>
                 </tr>
             <% } } %>
             </tbody>
