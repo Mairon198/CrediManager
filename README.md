@@ -25,7 +25,6 @@ Proyecto de **Programación Avanzada II** — Universidad Tecnológica de Hondur
 | Construcción | Maven, NetBeans |
 | Base de datos | Microsoft SQL Server (Azure SQL) con JDBC (`mssql-jdbc`) |
 | Interfaz | Bootstrap 5, Bootstrap Icons, Chart.js |
-| Reportes | OpenPDF |
 | Seguridad | Contraseñas con PBKDF2-HMAC-SHA256, bloqueo tras 5 intentos, permisos por rol |
 
 ## Cómo ejecutarlo
